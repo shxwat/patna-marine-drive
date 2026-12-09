@@ -16,7 +16,7 @@ import { rng } from '../../geo.js';
 import { waveMaterial } from '../../env/city-life.js';
 import { loadOSM, Carriageway, RoadIndex, Land, EMB, GROUND, CW_IN, CW_OUT, PARAPET, LANES, ring } from '../../realmap/data.js';
 import { Tiles, Streamer } from '../../realmap/batch.js';
-import { buildRoad, mainRoadOpenings, buildRoadPiers, buildLamps, buildParapets, buildMedianShrubs, roadStudPoints } from '../../realmap/road.js';
+import { buildRoad, mainRoadOpenings, buildRoadPiers, buildLamps, buildParapets, buildMedianShrubs, roadStudPoints, buildIslandDressing } from '../../realmap/road.js';
 import * as RX from '../../realmap/road-look.js';   // [rx-road]
 import { buildRealBridges } from '../../realmap/bridges-real.js';   // real-roads
 import { decodeBuildings, decodeStreets, buildStreets, buildStreetSurface, infill, buildBuildings, buildTanks, placeSigns, buildSignMeshes, SpatialGrid, insideFootprint, shopTextures } from '../../realmap/city.js';
@@ -309,6 +309,9 @@ export async function buildRealWorld(scene, quality = {}, opts = {}) {
   });
   const L = buildLamps(lamps, headMat);
   L.meshes.forEach(add); W.lampPos.push(...L.lampPos);
+  const golambars = buildIslandDressing(islands, headMat, rng(7351));   // flowering kerb ring and high masts
+  for (const m of golambars.meshes) { add(m); stream.add(m, 1800); }
+  W.lampPos.push(...golambars.lampPos);
   { // warm light pools on the carriageways under each lamp head (additive decals, night only)
     const g = new THREE.PlaneGeometry(14, 40); g.rotateX(-Math.PI / 2);
     const m = TX.lightPool(TX.glowTexture(), 0xffe6c8, 12, { polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4 });
@@ -631,6 +634,7 @@ export async function buildRealWorld(scene, quality = {}, opts = {}) {
   }
   W.near = (z) => W.grid.get(Math.floor(z / 20)) || [];
   Object.assign(stats, cityLandmarks(scene, W, { allB, index, land, terrain }));   // real-city
+  for (const [mx, , mz] of golambars.masts) W.addOBB(mx, mz, 0.8, 0.8, 0);   // the high-mast plinth
 
   // ---------- zones: real ghats and neighbourhoods ----------
   const places = osm.poi.places.filter((p) => /suburb|neighbourhood|quarter|locality/.test(p.k));

@@ -348,3 +348,51 @@ export function roadStudPoints(cws, skip = () => false) {
   });
   return pts;
 }
+
+// Golambar islands: a ring of flowering bougainvillea and kaner inside the painted kerb, and a high-mast
+// light at the centre of the larger rings. Returns { meshes, lampPos }.
+export function buildIslandDressing(islands, headMat, R = Math.random) {
+  const bush = [], masts = [];
+  for (const { x, z, y, radius } of islands) {
+    if (radius < 5) continue;
+    const top = y + 0.2, rr = radius - 0.9, n = Math.floor((2 * Math.PI * rr) / 1.5);
+    for (let k = 0; k < n; k++) {
+      if (R() < 0.05) continue;
+      const a = (k + R() * 0.3) / n * 2 * Math.PI, r = rr - R() * 0.25;
+      const kind = R() < 0.55 ? 2 : 1;
+      bush.push([x + Math.cos(a) * r, top, z + Math.sin(a) * r, 1.1 + R() * 0.35, 0.75 + R() * 0.35, R() * 6.283, kind]);
+    }
+    if (radius > 9) masts.push([x, top, z]);
+  }
+  const meshes = [], lampPos = [], o = new THREE.Object3D(), col = new THREE.Color();
+  if (bush.length) {
+    const geo = hedgeGeometry(), mat = cardFoliageMaterial('hedge', { wind: 0.6, alphaTest: 0.45 });
+    const im = new THREE.InstancedMesh(geo.clone(), mat, bush.length), cell = new Float32Array(bush.length);
+    bush.forEach(([bx, by, bz, w, h, yaw, kind], j) => {
+      o.position.set(bx, by, bz); o.rotation.set(0, yaw, 0); o.scale.set(w, h, w); o.updateMatrix(); im.setMatrixAt(j, o.matrix);
+      cell[j] = kind; col.setRGB(0.85, 0.85, 0.8).multiplyScalar(0.8 + R() * 0.25); im.setColorAt(j, col);
+    });
+    im.geometry.setAttribute('aCell', new THREE.InstancedBufferAttribute(cell, 1));
+    im.customDepthMaterial = cardDepthMaterial(0.45); im.castShadow = true; im.receiveShadow = true; im.name = 'golambar bushes';
+    im.computeBoundingSphere(); meshes.push(im);
+  }
+  if (masts.length) {
+    // a 20 m tapered octagonal mast on a plinth, with a ring of six flood heads
+    const plinth = new THREE.CylinderGeometry(0.75, 0.85, 0.6, 8); plinth.translate(0, 0.3, 0);
+    const pole = new THREE.CylinderGeometry(0.16, 0.36, 20, 8); pole.translate(0, 10.6, 0);
+    const ringG = new THREE.TorusGeometry(0.9, 0.07, 4, 12); ringG.rotateX(Math.PI / 2); ringG.translate(0, 20.3, 0);
+    const heads = [];
+    for (let k = 0; k < 6; k++) { const h = new THREE.BoxGeometry(0.42, 0.24, 0.55); h.rotateX(-0.5); h.translate(0, 20.15, 1.05); h.rotateY(k * Math.PI / 3); heads.push(h); }
+    const metal = new THREE.MeshStandardMaterial({ color: 0x9aa0a6, roughness: 0.5, metalness: 0.6 });
+    const mPole = new THREE.InstancedMesh(mergeAll([plinth, pole, ringG]), metal, masts.length);
+    const mHead = new THREE.InstancedMesh(mergeAll(heads), headMat, masts.length);
+    masts.forEach(([mx, my, mz], i) => {
+      o.position.set(mx, my, mz); o.rotation.set(0, 0, 0); o.scale.set(1, 1, 1); o.updateMatrix();
+      mPole.setMatrixAt(i, o.matrix); mHead.setMatrixAt(i, o.matrix);
+      for (let k = 0; k < 3; k++) lampPos.push([mx + Math.sin(k * 2.094) * 1.1, my + 20.1, mz + Math.cos(k * 2.094) * 1.1, 1]);
+    });
+    mPole.castShadow = true; mPole.computeBoundingSphere(); mHead.computeBoundingSphere();
+    mPole.name = 'golambar masts'; meshes.push(mPole, mHead);
+  }
+  return { meshes, lampPos, masts };
+}

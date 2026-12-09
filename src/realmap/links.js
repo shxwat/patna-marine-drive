@@ -198,13 +198,17 @@ export function roundaboutIslands(links) {
 function buildIsland(island, tiles, groundAt) {
   const { x, z, edge, y } = island;
   const grass = new THREE.Color(0x8d915c), concrete = new THREE.Color(0xaba79b);
+  // Patna paints its golambar kerbs in black and yellow bands: uv.x = 2 asks the concrete shader for them,
+  // uv.y the distance round the ring
   const top = [x, y + 0.2, z];
+  let s = 0;
   for (let i = 0; i < edge.length; i++) {
     const [ax, az] = edge[i], [bx, bz] = edge[(i + 1) % edge.length];
-    const a = [ax, top[1], az], b = [bx, top[1], bz];
+    const a = [ax, top[1], az], b = [bx, top[1], bz], s1 = s + Math.hypot(bx - ax, bz - az);
     tiles.get(x, z, 'median').quad(top, a, b, b, [0, 1, 0], null, grass);
     tiles.get(x, z, 'conc').quad(a, b, [bx, Math.min(y, groundAt(bx, bz)), bz],
-      [ax, Math.min(y, groundAt(ax, az)), az], [ax + bx - 2 * x, 0, az + bz - 2 * z], null, concrete);
+      [ax, Math.min(y, groundAt(ax, az)), az], [ax + bx - 2 * x, 0, az + bz - 2 * z], [[2, s], [2, s1], [2, s1], [2, s]], concrete);
+    s = s1;
   }
 }
 
