@@ -9,7 +9,7 @@ export class HUD {
     this.mapSize = this.map.width;
     const density = Math.min(2, window.devicePixelRatio || 1);
     this.map.width = this.map.height = Math.round(this.mapSize * density); this.mg.scale(density, density);
-    this.zoneEl = $('zone'); this.zoneSub = $('zoneSub'); this.speedEl = $('spd'); this.unitEl = $('spdBar');
+    this.zoneEl = $('zone'); this.zoneSub = $('zoneSub'); this.speedEl = $('spd'); this.unitEl = $('spdBar'); this.speedoEl = $('speedo');
     this.clockEl = $('clock'); this.promptEl = $('prompt'); this.toastEl = $('toast'); this.modeEl = $('vehName');
     this.wantedEl = $('wanted'); this.wantedState = $('wantedState'); this.wantedStars = [...$('wantedStars').children];
     this.lastZone = ''; this.zoneT = 0; this.toastT = 0;
@@ -39,6 +39,8 @@ export class HUD {
     if (el._opacity !== value) { el._opacity = value; el.style.opacity = value; }
   }
   text(el, value) { if (el._text !== value) { el._text = value; el.textContent = value; } }
+  // The speedometer belongs to the car: on foot it is hidden.
+  speedo(on) { if (this.speedoEl._on !== on) { this.speedoEl._on = on; this.speedoEl.style.display = on ? '' : 'none'; } }
   speed(kmh, maxKmh, label) {
     this.text(this.speedEl, Math.round(kmh));
     const bar = Math.round(Math.min(100, kmh / maxKmh * 100));

@@ -66,10 +66,9 @@ export class Crowd {
         else add('ghat', 22 + (st + 0.5) * C.GHAT_RUN, z, { yaw: RIVER + rr(-0.5, 0.5), timer: rr(4, 40), g });
       }
       if (g.access) continue;
-      // on the sand below: walkers, groups, kids running, people at the water
+      // on the sand below: walkers, groups, people at the water
       for (let i = 0; i < 70; i++) add('sand', rr(SAND_X0 + 2, SAND_X1 - 6), g.z + rr(-75, 75), { g, mode: R() < 0.6 ? 'walk' : 'stand', yaw: rr(-3, 3) });
       for (let i = 0; i < 26; i++) add('water', SAND_X1 - rr(0, 1.5), g.z + rr(-60, 60), { g, yaw: RIVER + rr(-0.4, 0.4), timer: rr(5, 30) });
-      for (let i = 0; i < 4; i++) add('kid', rr(SAND_X0 + 15, SAND_X1 - 10), g.z + rr(-50, 50), { g, v: rr(3.0, 3.8), mode: 'walk', s: 0.72 });
     }
     // stall keepers on the sand, a few customers
     for (const st of C.SAND_STALLS) {
@@ -108,9 +107,7 @@ export class Crowd {
       a.mate = b; return a;
     };
     const family = (zone, x, z, o = {}) => {
-      const a = couple(zone, x, z, { v: rr(0.9, 1.1), ...o }); a.fam = 1;
-      add('follow', x - 0.5, z, { tpl: TEEN, s: rr(0.62, 0.74), lead: a, side: -1, mode: 'follow', g: a.g });
-      if (R() < 0.45) add('follow', x - 1, z, { tpl: TEEN, s: rr(0.55, 0.62), lead: a, side: -2, mode: 'follow', g: a.g });
+      const a = couple(zone, x, z, { v: rr(0.9, 1.1), ...o }); a.fam = 1;   // no children in the crowd
     };
     const MK = () => rr(C.MARKET[0], C.MARKET[1]);
     // Families around the vendor stretch, with clear space between the stalls and the shoulder.

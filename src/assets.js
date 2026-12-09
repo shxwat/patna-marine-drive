@@ -6,6 +6,7 @@ import { fallbackMotion, getBones, reach } from './rig.js';
 import * as SkeletonUtils from '../lib/addons/SkeletonUtils.js';
 import { waterNormal } from './tex.js';
 import { SCORPIO_S11, SCORPIO_S11_CABIN, Z_BLACK, finishScorpioS11 } from './scorpio-s11.js';
+import { repaintModelPlate } from './plates.js';
 import { FORTUNER_CABIN } from './car-interior.js';
 import { loadFacadePBR } from './house-pbr.js';   // rx-houses: PBR facade scans (texture arrays)
 import { lampKind, movingPart, buildAux, paintedLamps } from './vehicle-lamps.js';   // lights4
@@ -291,6 +292,7 @@ function polishCar(node, hi = false) {
   node.traverse((o) => {
     if (!o.isMesh) return;
     const m = o.material;
+    repaintModelPlate(m);   // the scooter's and bus's authored plates carried fixed numbers
     for (const tex of [m.map, m.normalMap, m.roughnessMap]) {
       if (tex?.image?.width >= 256) tex.anisotropy = hi ? 8 : 4;
     }

@@ -27,7 +27,8 @@ import { Avatar, PUNCH_CONTACT, PUNCH_LENGTH } from './people.js';
 import { HUD } from './hud.js';
 import { Police } from './police.js';
 import { SCORPIO_S11, Z_BLACK, addPlates } from './scorpio-s11.js';
-const MY_CAR = 'Fortuner', MY_PLATE = 'BR 01 AA 0001';   // the player's own black Fortuner
+import { randomPlate } from './plates.js';
+const MY_CAR = 'Fortuner', MY_PLATE = randomPlate();   // the player's own black Fortuner, a fresh fictional number each visit
 import { supportsInteraction, VehicleInteractions, AI_TAKE_SPEED } from './interactions.js';
 import { createInspector } from './inspection.js';
 import { Sound } from './audio.js';
@@ -1176,12 +1177,12 @@ function step(dt, draw = true) {
     zoneX=focus.x;zoneZ=focus.z;
   }
   hud.zone(zoneName,dt);
+  hud.speedo(mode === 'car');
   if (mode === 'car') {
     hud.speed(car.speed * 3.6, TYPES[car.type].maxV * 3.6,
       car.variant === SCORPIO_S11 ? 'Scorpio Classic S11' : car.variant === MY_CAR ? 'Toyota Fortuner' : carName(car.type));
     hud.prompt(interactions.active ? '' : car.speed < .9 && supportsInteraction(car) ? 'F  Get out' : '');
   } else {
-    hud.speed(walker.speed * 3.6, 25, 'On foot');
     const n = nearestEnterable();
     hud.prompt(n && !interactions.active ? takeLabel(n) : '');
   }

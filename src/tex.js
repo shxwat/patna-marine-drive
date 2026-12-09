@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { rng } from './geo.js';
 import { FONT_DEVA, FONT_HWY, weatherSign } from './realmap/highway-signs.js';   // [rx-road]
+import { randomPlate } from './plates.js';
 
 const rnd = Math.random;
 function cv(w, h) { const c = document.createElement('canvas'); c.width = w; c.height = h; return [c, c.getContext('2d')]; }
@@ -251,7 +252,7 @@ export function tharPlate() {
   g.strokeStyle = '#474944'; g.lineWidth = 5; g.strokeRect(4,4,504,104);
   g.fillStyle = '#284f82'; g.fillRect(12,12,47,88);
   g.fillStyle = '#e0e7e9'; g.textAlign = 'center'; g.font = 'bold 18px system-ui'; g.fillText('IND',35,86);
-  g.fillStyle = '#1d252b'; g.font = 'bold 60px Helvetica, Arial, sans-serif'; g.fillText('BR 01 AS 5472',282,77,414);
+  g.fillStyle = '#1d252b'; g.font = 'bold 60px Helvetica, Arial, sans-serif'; g.fillText(randomPlate(),282,77,414);
   for (const x of [78,487]) { g.beginPath(); g.arc(x,17,4,0,Math.PI*2); g.fill(); }
   return tex(canvas,{ repeat:false });
 }

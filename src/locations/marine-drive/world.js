@@ -23,6 +23,7 @@ import { Terrain, landTexture, buildWater, buildGhats, ghatHeight, terrainMateri
 import { groundSet, soilMaterial, soilGrass, stoneTextures } from '../../ground-pbr.js';   // [rx-ground]
 import { buildGroundDetail } from '../../realmap/ground-detail.js';   // [rx-ground]
 import { WATER_Y } from '../../realmap/data.js';   // [rx-ground]
+import { waterY } from '../../env/wet.js';
 import { buildLanePaths, cityTrafficRoutes } from '../../realmap/lanes.js';
 import { buildTrees, preloadTrees } from '../../realmap/trees.js';
 import { rippleTexture } from '../../river.js';
@@ -347,7 +348,7 @@ export async function buildRealWorld(scene, quality = {}, opts = {}) {
   }
   stats.decks = RB.decks.length;
   const linkT = new Tiles(500);
-  buildLinks(links, linkT, (x, z) => terrain.at(x, z), network, islands, { streetSurface: !!(osm.streetMesh || osm.district), streetAt: (x, z) => streetCls(x, z, 1.5) >= 0 });
+  const { banks, walls } = buildLinks(links, linkT, (x, z) => terrain.at(x, z), network, islands, { streetSurface: !!(osm.streetMesh || osm.district), streetAt: (x, z) => streetCls(x, z, 1.5) >= 0 });
   for (const m of linkT.meshes({ link: linkMat, marked: markedMat, conc: concMat, median: medianMat, slope: slopeMat }, { shadow: { conc: true } })) { add(m); stream.add(m, 2400); }
   stats.ramps = links.length;
   const sGridQ = new SpatialGrid(50);
@@ -421,6 +422,10 @@ export async function buildRealWorld(scene, quality = {}, opts = {}) {
   const fq = {};
   W.walkAt = (x, z, y) => {
     const h = W.heightAt(x, z, y);
+    // the earth bank of a ramp on fill: stand on it where it lies over the ground (the foot of a ramp beside a
+    // ghat buried the walker's feet up to half a metre in the drawn bank)
+    const bank = banks.at(x, z);
+    if (bank !== null && bank > h + 0.01 && bank - h < 4 && (y === undefined || bank < y + 1.4)) return bank;
     if (Math.abs(h - terrain.at(x, z)) < 0.01) { const l = streetLift(x, z); return l === null ? h : h + l; }
     const r = index.query(x, z, 30, -1, fq);
     if (r && !pastEnd(r) && r.u >= CW_IN && r.u <= CW_OUT && Math.abs(h - r.c.elevation(r.i, r.along)) < 0.01) return h + 0.02;
@@ -526,7 +531,25 @@ export async function buildRealWorld(scene, quality = {}, opts = {}) {
     if (!px && !pz) return null;
     return { x: px, z: pz };
   };
+  // The river: a walker wades in until the water is about waist deep, a car until it reaches the sills. Past that
+  // the bed holds them at that depth, pushed back up its slope only by the overshoot of this step. (It used to
+  // throw them several metres back ashore the moment the bed fell 1.2 m below the city ground.)
+  const WADE = { foot: 1.05, car: 0.4 };
+  W.waterDepth = (x, z) => land.classAt(x, z) === 1 && river.ghatAt(x, z) === null ? Math.max(0, waterY(WATER_Y) - terrain.at(x, z)) : 0;
+  const riverLimit = (x, z, foot) => {
+    const limit = foot ? WADE.foot : WADE.car, excess = W.waterDepth(x, z) - limit;
+    if (excess <= 0) return null;
+    const gx = (terrain.at(x + 1, z) - terrain.at(x - 1, z)) / 2, gz = (terrain.at(x, z + 1) - terrain.at(x, z - 1)) / 2, g = Math.hypot(gx, gz);
+    if (g > 0.03) { const k = Math.min(0.5, excess / g) / g; return { x: gx * k, z: gz * k }; }
+    // a flat bed: glide toward the nearest water shallow enough to stand in
+    for (const d of [4, 8, 14, 24]) for (let a = 0; a < 8; a++) {
+      const ax = x + Math.cos(a * Math.PI / 4) * d, az = z + Math.sin(a * Math.PI / 4) * d;
+      if (W.waterDepth(ax, az) < limit) return { x: (ax - x) / d * 0.5, z: (az - z) / d * 0.5 };
+    }
+    return null;
+  };
   W.bounds = (x, z, r, foot, prevX, y = 0) => {
+    if (foot) { const w = walls.push(x, z, r, y); if (w) return w; }
     if (!foot) for (const island of islands) {
       if (Math.abs(y - island.y) > 1) continue;
       const dx = x - island.x, dz = z - island.z, distance = Math.hypot(dx, dz);
@@ -552,13 +575,9 @@ export async function buildRealWorld(scene, quality = {}, opts = {}) {
       }
     }
     if (db) return db;
-    // street level: anywhere on land, buildings are solid, the river is not drivable
-    if (land.classAt(x, z) === 1 && terrain.at(x, z) < GROUND - 1.2 && river.ghatAt(x, z) === null) {   // [real-river] ghat steps
-      for (let a = 0; a < 8; a++) for (const d of [4, 8, 14]) {
-        const ax = x + Math.cos(a * Math.PI / 4) * d, az = z + Math.sin(a * Math.PI / 4) * d;
-        if (terrain.at(ax, az) > GROUND - 0.6) return { x: (ax - x) * 0.5, z: (az - z) * 0.5 };
-      }
-    }
+    // street level: anywhere on land, buildings are solid; the river can be waded into
+    const wet = riverLimit(x, z, foot);
+    if (wet) return wet;
     return pushOutOfBuildings(x, z, r);
   };
   W.trafficSurfaceAt = (x, z, y, margin = 0.6) => network.trafficAt(x, z, y, margin);

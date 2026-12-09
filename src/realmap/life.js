@@ -406,9 +406,7 @@ export class RealCrowdLayout {
       a.mate = b; return a;
     };
     const family = (zone, s, u, o = {}) => {
-      const a = couple(zone, s, u, { v: rr(0.9, 1.1), ...o }); a.fam = 1;
-      add('follow', s - 0.5, u, { tpl: TEEN, s: rr(0.62, 0.74), lead: a, side: -1, mode: 'follow', ar: a.ar, b: a.b });
-      if (R() < 0.45) add('follow', s - 1, u, { tpl: TEEN, s: rr(0.55, 0.62), lead: a, side: -2, mode: 'follow', ar: a.ar, b: a.b });
+      const a = couple(zone, s, u, { v: rr(0.9, 1.1), ...o }); a.fam = 1;   // no children in the crowd
     };
     const group = (s, u, n, o = {}) => {
       const p0 = at(s, u), G = { x: p0.x, z: p0.z, mem: [], spk: 0, t: rr(1, 5), sit: !!o.sit, chunk: k }; const a0 = rr(0, 6.28);
@@ -519,7 +517,6 @@ export class RealCrowdLayout {
         const s = rr(a0, a1), [lo, hi] = this.P.bandU(B, s); if (hi - lo < 4) continue;
         add('water', s, hi - rr(0, 1.2), { yaw: this.riverYaw(s) + rr(-0.4, 0.4), timer: rr(5, 30), ...P });
       }
-      for (let n = cnt(2 * fr); n-- > 0 && budget();) if ((q = pos(10, 8))) add('kid', q[0], q[1], { v: rr(3.0, 3.8), mode: 'walk', s: 0.72, ...P });
     }
     // ---- ghat steps ----
     for (const q of this.P.ghats) {

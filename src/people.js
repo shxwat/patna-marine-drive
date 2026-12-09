@@ -21,6 +21,28 @@ const want = new THREE.Vector3(), fwdV = new THREE.Vector3(), leftV = new THREE.
 const EASE = (v) => THREE.MathUtils.smoothstep(v, 0, 1);
 export const PUNCH_CONTACT = 0.195;
 export const PUNCH_LENGTH = 0.49;
+const _spH = new THREE.Vector3(), _spT = new THREE.Vector3(), _spL = new THREE.Vector3();
+
+// Pull a running torso back toward a natural forward pitch: about 4° jogging to 10° at a full sprint, measured
+// hips to upper spine, with the neck and head counter-rotated so the gaze stays level.
+function uprightSpine(bones, yaw, speed, lean = 0, weight = 1) {
+  const hips = bones.Hips, top = bones.Spine2 || bones.Spine1, sp = bones.Spine;
+  if (!hips || !top || !sp || weight <= 0.02) return;
+  const lat = _spL.set(Math.cos(yaw), 0, -Math.sin(yaw));
+  hips.getWorldPosition(_spH); top.getWorldPosition(_spT);
+  const dy = Math.max(1e-4, _spT.y - _spH.y);
+  const pitch = Math.atan2((_spT.x - _spH.x) * Math.sin(yaw) + (_spT.z - _spH.z) * Math.cos(yaw), dy);
+  const target = (speed <= 3.7 ? THREE.MathUtils.lerp(0.068, 0.135, THREE.MathUtils.smoothstep(speed, 2.2, 3.3))
+    : THREE.MathUtils.lerp(0.135, 0.18, THREE.MathUtils.smoothstep(speed, 3.7, 5.0))) + THREE.MathUtils.clamp(lean * 0.22, -0.025, 0.038);
+  const excess = pitch - target, corr = excess * weight * (excess > 0 ? 1 : 0.45);
+  if (Math.abs(corr) < 0.004) return;
+  rotWorld(sp, lat, -corr * 0.62, !bones.Spine1);
+  if (bones.Spine1) rotWorld(bones.Spine1, lat, -corr * 0.48, !bones.Spine2);
+  if (bones.Spine2) rotWorld(bones.Spine2, lat, -corr * 0.28, false);
+  if (bones.Neck) rotWorld(bones.Neck, lat, corr * 0.48, false);
+  if (bones.Head) rotWorld(bones.Head, lat, corr * 0.48, false);
+  hips.updateMatrixWorld(true);
+}
 
 // Clip choice by speed. The sprint clip's own pace is ~5.2 m/s and the run's ~2.8 m/s: the switch sits between
 // the two (geometric mean), so neither plays at a cadence far from its own (a sprint at 3.6 m/s hung in the air).
@@ -561,13 +583,17 @@ export class Avatar {
     if (motion.steady) this.steady(motion.steady * THREE.MathUtils.smoothstep(speed, 0.1, 0.7) * (1 - THREE.MathUtils.smoothstep(speed, 1.9, 2.5)) * (1 - this.fw), dt);
     if (motion.balance) {
       const { lean = 0, turn = 0 } = motion.balance;
+      // the acceleration lean fades out at a run: the run clips carry their own, and adding it bent runners double
+      const runFade = 1 - THREE.MathUtils.smoothstep(speed, 1.8, 3.6);
       this.bones.Hips?.rotateY(turn * .14);
-      this.bones.Spine?.rotateX(lean * .6);
+      this.bones.Spine?.rotateX(lean * .42 * runFade);
       this.bones.Spine1?.rotateZ(-turn * .24);
       this.bones.Spine2?.rotateY(-turn * .20);
-      this.bones.Head?.rotateX(-lean * .28);
+      this.bones.Head?.rotateX(-lean * .24 * runFade);
       this.bones.Head?.rotateZ(turn * .12);
     }
+    // a runner's torso stays near upright (the sprint clips hunched it ~33° forward at full speed)
+    if (speed > 2.2 && !this.pt && this.fw < 0.15 && !motion.down) uprightSpine(this.bones, this.root.rotation.y, speed, motion.balance?.lean || 0, THREE.MathUtils.smoothstep(speed, 2.2, 3.2));
     this.streetAction(speed < .25 && !fighting && !this.pt ? act : null, this.mixer.time);
     this.hy = THREE.MathUtils.lerp(this.hy || 0, head, 1 - Math.exp(-dt * 4));
     if ((Math.abs(this.hy) > 0.02 || flinch > 0) && this.bones.Head) {
@@ -783,13 +809,13 @@ const X = new THREE.Vector3(1, 0, 0), Z = new THREE.Vector3(0, 0, 1);
 
 // ---------- static posed people (bike riders, sitting) ----------
 // Rotate a bone in WORLD space about its own pivot (children follow).
-function rotWorld(bone, axis, ang) {
+function rotWorld(bone, axis, ang, update = true) {
   if (!bone?.parent) return;
   bone.parent.getWorldQuaternion(_q2);
   bone.getWorldQuaternion(_q);
   const d = new THREE.Quaternion().setFromAxisAngle(axis, ang);
   bone.quaternion.copy(_q2.invert().multiply(d.multiply(_q)));
-  bone.updateMatrixWorld(true);
+  if (update) bone.updateMatrixWorld(true);
 }
 
 function poseRider(root, pose) {

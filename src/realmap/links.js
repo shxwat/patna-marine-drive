@@ -225,7 +225,69 @@ function hull(points) {
 
 // streetSurface: the baked street union is drawn, so ground-level street stretches and the wedge fills at
 // junctions with streets are left to it. streetAt(x, z) tells whether a street passes within reach.
+// The earth banks that fall away from ramps on fill, as walkable triangles: a walker stepping off a ramp or
+// along the foot of one stands on the bank that is drawn, not on the ground buried under it.
+class BankIndex {
+  constructor(cell = 16) { this.cell = cell; this.map = new Map(); }
+  add(a, b, c) {
+    const t = new Float32Array([a[0], a[1], a[2], b[0], b[1], b[2], c[0], c[1], c[2]]), k = this.cell;
+    const x0 = Math.floor(Math.min(a[0], b[0], c[0]) / k), x1 = Math.floor(Math.max(a[0], b[0], c[0]) / k);
+    const z0 = Math.floor(Math.min(a[2], b[2], c[2]) / k), z1 = Math.floor(Math.max(a[2], b[2], c[2]) / k);
+    for (let gx = x0; gx <= x1; gx++) for (let gz = z0; gz <= z1; gz++) {
+      const key = gx * 100003 + gz; let list = this.map.get(key);
+      if (!list) this.map.set(key, list = []);
+      list.push(t);
+    }
+  }
+  // highest bank surface at (x, z), or null
+  at(x, z) {
+    const list = this.map.get(Math.floor(x / this.cell) * 100003 + Math.floor(z / this.cell));
+    if (!list) return null;
+    let best = null;
+    for (const t of list) {
+      const ax = t[0], az = t[2], e0x = t[3] - ax, e0z = t[5] - az, e1x = t[6] - ax, e1z = t[8] - az;
+      const det = e0x * e1z - e1x * e0z; if (Math.abs(det) < 1e-6) continue;
+      const px = x - ax, pz = z - az, u = (px * e1z - e1x * pz) / det, v = (e0x * pz - px * e0z) / det;
+      if (u < -1e-4 || v < -1e-4 || u + v > 1 + 1e-4) continue;
+      const y = t[1] + u * (t[4] - t[1]) + v * (t[7] - t[1]);
+      if (best === null || y > best) best = y;
+    }
+    return best;
+  }
+}
+
+// The low concrete walls along raised ramps, as segments a walker cannot pass through (cars keep the ramp's
+// own kerb limits): a walker coming down a ghat onto a ramp walked through the wall's end.
+class WallIndex {
+  constructor(cell = 16) { this.cell = cell; this.map = new Map(); }
+  add(a, b, top) {
+    const k = this.cell, seg = [a[0], a[2], b[0], b[2], top];
+    for (let gx = Math.floor((Math.min(a[0], b[0]) - 1) / k); gx <= Math.floor((Math.max(a[0], b[0]) + 1) / k); gx++)
+      for (let gz = Math.floor((Math.min(a[2], b[2]) - 1) / k); gz <= Math.floor((Math.max(a[2], b[2]) + 1) / k); gz++) {
+        const key = gx * 100003 + gz; let list = this.map.get(key);
+        if (!list) this.map.set(key, list = []);
+        list.push(seg);
+      }
+  }
+  // the push that keeps a body of radius r at height y clear of every wall it overlaps, or null
+  push(x, z, r, y) {
+    const list = this.map.get(Math.floor(x / this.cell) * 100003 + Math.floor(z / this.cell));
+    if (!list) return null;
+    let px = 0, pz = 0, hit = false;
+    for (const [ax, az, bx, bz, top] of list) {
+      if (y > top - 0.3 || y < top - 4) continue;   // stepping over a wall's top, or far below it
+      const dx = bx - ax, dz = bz - az, L2 = dx * dx + dz * dz || 1;
+      const t = Math.max(0, Math.min(1, ((x + px - ax) * dx + (z + pz - az) * dz) / L2));
+      const qx = x + px - (ax + dx * t), qz = z + pz - (az + dz * t), d = Math.hypot(qx, qz), clear = r + 0.12;
+      if (d >= clear || d < 1e-5) continue;
+      px += qx / d * (clear - d); pz += qz / d * (clear - d); hit = true;
+    }
+    return hit ? { x: px, z: pz } : null;
+  }
+}
+
 export function buildLinks(links, tiles, terrainAt, network, islands, { streetSurface = false, streetAt = () => false } = {}) {
+  const banks = new BankIndex(), walls = new WallIndex();
   const asphalt = new THREE.Color(0x5d5e61), wall = new THREE.Color(0xa9a59c), dark = new THREE.Color(0x85827c);
   // outward faces (slab edges, retaining walls) in the same fair-faced concrete as the parapet: in the shade of a
   // ramp the darker soffit tint read as a black wall (the Digha loop abutments); only soffits keep it
@@ -299,6 +361,7 @@ export function buildLinks(links, tiles, terrainAt, network, islands, { streetSu
           const open = mouth || sideJoins.some(e => Math.abs(s - e.s) < e.reach && e.dx * ex + e.dz * ez > 0.15) || network.surfaceAt(x + ex * hw, z + ez * hw, y, l, 0.65);
           const top = open || !raised ? 0 : 0.86;
           if (top) {
+            walls.add(at(edge * 1.03, f0, 0), at(edge * 1.03, f1, 0), Math.min(h0, h1) + top);
             concrete.quad(at(edge, f0, h0), at(edge, f1, h1), at(edge, f1, h1 + top),
               at(edge, f0, h0 + top), [-ex, 0, -ez], null, wall);
             concrete.quad(at(edge * 1.06, f0, h0 + top), at(edge * 1.06, f1, h1 + top),
@@ -326,7 +389,9 @@ export function buildLinks(links, tiles, terrainAt, network, islands, { streetSu
               return [fx, Math.min(h, terrainAt(fx, fz)) - 0.3, fz, dx / n, BANK / n, dz / n];
             };
             const bank = tiles.get(x, z, 'slope'), first = bank.count, foot0 = foot(f0, h0, ga), foot1 = foot(f1, h1, gb);
-            bank.quad(at(edge * 1.06, f0, h0 + top), at(edge * 1.06, f1, h1 + top), foot1, foot0, [ex, 1.5, ez]);
+            const top0 = at(edge * 1.06, f0, h0 + top), top1 = at(edge * 1.06, f1, h1 + top);
+            bank.quad(top0, top1, foot1, foot0, [ex, 1.5, ez]);
+            banks.add(top0, top1, foot1); banks.add(top0, foot1, foot0);
             // each cross-section has one normal, shared with the next step, so the bank is lit as a curved surface
             if (bank.count > first) [foot0, foot1, foot1, foot0].forEach((f, k) => { bank.nor[(first + k) * 3] = f[3]; bank.nor[(first + k) * 3 + 1] = f[4]; bank.nor[(first + k) * 3 + 2] = f[5]; });
             if (top) concrete.quad(at(edge * 1.06, f0, h0 + top), at(edge * 1.06, f1, h1 + top),
@@ -362,4 +427,5 @@ export function buildLinks(links, tiles, terrainAt, network, islands, { streetSu
       road.quad(ring[0], ring[i], ring[i + 1], ring[i + 1], [0, 1, 0], null, asphalt);
     }
   }
+  return { banks, walls };
 }
