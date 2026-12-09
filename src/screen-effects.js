@@ -84,14 +84,14 @@ export function screenEffects(renderer, compact, force, options = {}) {
     pixel: { value: new THREE.Vector2() }, aoPixel: { value: new THREE.Vector2(1, 1) },
     glow1Pixel: { value: new THREE.Vector2() },
     projection: { value: new THREE.Matrix4() }, inverseProjection: { value: new THREE.Matrix4() }, inverseView: { value: new THREE.Matrix4() },
-    ...WU, wet: { value: 0 }, aoStrength: { value: 0 }, exposure: { value: 1 }, bloom: { value: .4 }, grade: { value: 1 },
+    ...WU, wet: { value: 0 }, aoStrength: { value: 0 }, exposure: { value: 1 }, bloom: { value: .4 }, grade: { value: 1 }, warmth: { value: 0 },
   };
   const material = pass(`
     varying vec2 screenUV;
     uniform sampler2D source, depth, aoMap, glow0, glow1, glow2;
     uniform vec2 pixel, aoPixel, glow1Pixel;
     uniform mat4 projection, inverseProjection, inverseView;
-    uniform float wet, aoStrength, exposure, bloom, grade;
+    uniform float wet, aoStrength, exposure, bloom, grade, warmth;
     ${WET_DECL}
     ${WET_GLSL}
 
@@ -222,6 +222,8 @@ export function screenEffects(renderer, compact, force, options = {}) {
       color += glowSum * (bloom * .62) / exposure;
       // camera white balance: a touch warm
       color = mix(color, color * vec3(1.025, 1., .965), grade);
+      // golden hour: the low sun's amber over everything, more in the shadows' lift than in the highlights
+      color *= mix(vec3(1.), vec3(1.12, .99, .8), warmth);
       color = toneMap(color);
       // AgX leaves the picture flat: an S-curve for contrast, then colour brought back, the muted colours most
       color = mix(color, color * color * (3. - 2. * color), .3 * grade);
@@ -360,6 +362,7 @@ export function screenEffects(renderer, compact, force, options = {}) {
   draw.setScale = (value) => { scale = Math.max(.3, Math.min(1, value)); finish.sharpen.value = scale < .97 ? Math.min(1, (1 - scale) * 2.4) : 0; };
   draw.uniforms = uniforms; draw.bright = bright;
   Object.defineProperty(draw, 'ao', { get: () => aoMode });
+  Object.defineProperty(draw, 'warmth', { get: () => uniforms.warmth.value, set: (value) => { uniforms.warmth.value = value; } });
   Object.defineProperty(draw, 'bloom', { get: () => uniforms.bloom.value, set: (value) => { uniforms.bloom.value = value; } });
   // vignette and grain on the finished picture (0 off, 1 on)
   Object.defineProperty(draw, 'lens', { get: () => finish.grade.value, set: (value) => { finish.grade.value = value; } });

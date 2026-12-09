@@ -310,7 +310,7 @@ let night = 0, gold = 0;
 const cN = { hs: new THREE.Color(0x2a3a58), hg: new THREE.Color(0x0c0c10), fog: new THREE.Color(0x0d121c) };
 // rx-light: day = hazy Indo-Gangetic afternoon; the fog colour is also the sky's horizon haze
 const cD = { hs: new THREE.Color(0xc4d6e8), hg: new THREE.Color(0x6f6450), fog: new THREE.Color().setRGB(.57, .615, .66) };
-const cG = { hs: new THREE.Color(0xbac7d4), hg: new THREE.Color(0x807368), fog: new THREE.Color(0xcfae94), sun: new THREE.Color(0xffa860) };
+const cG = { hs: new THREE.Color(0xd6c4ae), hg: new THREE.Color(0x86705c), fog: new THREE.Color(0xdcaa80), sun: new THREE.Color(0xffa860) };
 const tmpC = new THREE.Color(), sunDir = new THREE.Vector3().copy(SUN_DAY);
 const stormColor = new THREE.Color(0x747e84), winterColor = new THREE.Color(0xa6acae);
 const moonColor = new THREE.Color(0x9fb4d8), rainTint = new THREE.Color(), rainDay = new THREE.Color(.55, .64, .72), rainNight = new THREE.Color(.13, .155, .2);
@@ -322,6 +322,7 @@ function lightOption(name, fallback) {
   const raw = Q.get(name), value = Number(raw);
   return raw !== null && raw.trim() && Number.isFinite(value) && value >= 0 ? value : fallback;
 }
+const debugCam = Q.has('debug');
 const DAY = { sun: lightOption('sun',6), env: lightOption('env',.7), exposure: lightOption('exp',1.38),
   fog: lightOption('fogd',.00048), haze: lightOption('haze',.7) };
 const DEG = Math.PI / 180, smooth01 = THREE.MathUtils.smoothstep;
@@ -385,12 +386,16 @@ function applyNight() {
   sunTransmittance(sunAlt, ENV.haze, trans);
   const sunGain = Math.min(1.25, Math.pow(trans[1] / trans40[1], .6));
   const atten = (1 - cloudDim * .82) * (1 - storm * .9) * (1 - winter * .6);
-  const sunI = DAY.sun * sunGain * sunVis * atten;
+  // golden hour: the haze model alone leaves a low winter sun nearly dark and the scene grey; keep a warm
+  // raking light down to the horizon (fades with cloud, rain and fog like the rest of the sun)
+  const goldLift = g * sunVis * atten;
+  const sunI = DAY.sun * Math.max(sunGain, .38 * goldLift) * sunVis * atten;
   const moonL = moonI * (1 - cloudDim * .85) * (1 - storm * .9) * (1 - winter * .5);
   if (sunAlt > -1.5 * DEG) {
     sunDir.fromArray(ENV.sun.dir); if (sunDir.y < .02) sunDir.y = .02;
     const peak = Math.max(trans[0], trans[1], trans[2], 1e-4);
     sun.color.setRGB(trans[0] / peak, trans[1] / peak, trans[2] / peak).lerp(tmpC.set(0xfff0dc), .35 * smoothstep(20 * DEG, 50 * DEG, sunAlt));
+    sun.color.lerp(cG.sun, .6 * goldLift);
   } else {
     if (moonAlt > 0) sunDir.fromArray(ENV.moon.dir); else sunDir.copy(lightDir);
     if (sunDir.y < .05) sunDir.y = .05;
@@ -421,9 +426,10 @@ function applyNight() {
     scene.environment = reflectionsFor(qn,qg); lightingNight=qn; lightingGold=qg;
   }
   scene.environmentIntensity = THREE.MathUtils.lerp(THREE.MathUtils.lerp(DAY.env, .8, g), .62, n) * (1 + cloudDim * .35 * (1 - n)) * (1 - storm * .25);
-  renderer.toneMappingExposure = THREE.MathUtils.lerp(THREE.MathUtils.lerp(DAY.exposure, 1.05, g), .95, n) * (1 + .18 * cloudDim * (1 - n));
+  renderer.toneMappingExposure = THREE.MathUtils.lerp(THREE.MathUtils.lerp(DAY.exposure, 1.2, g), .95, n) * (1 + .18 * cloudDim * (1 - n));
   rainTint.copy(rainDay).lerp(rainNight, n).multiplyScalar(1 + lampN * .35 * n);
   // lights bleed further in the dark and through mist
+  if (post) post.warmth = .85 * goldLift;
   if (post) post.bloom = (.3 + n * .35 + Math.min(.5, winter * .5 + ENV.haze * .12)) * bloomGain;
 }
 envCore.updateEnv(1 / 60);
@@ -1272,6 +1278,7 @@ function drawFrame(dt = t - presentedTime, alpha = 1) {
   }
   // after a teleport into cold tiles: keep the last image for a few frames rather than draw a gap
   if (streaming && chunks.hold()) { if (live) releaseSubjects(); return; }
+  if (debugCam) window.__camHold?.(camera);   // ?debug: tools pin the camera for screenshots
   const refreshShadow = renderer.shadowMap.needsUpdate;
   inspector.renderStart();
   if (post) post(scene,camera,weather.wetness,quality.budget);

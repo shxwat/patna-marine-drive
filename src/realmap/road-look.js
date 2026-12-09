@@ -303,7 +303,7 @@ export function concreteLook(base = {}, { formwork = 1, tint = 1 } = {}) {
       float paintK = 0.;
       if (rxUV.x > 1.5) {
         float k = rxCov(mod(rxUV.y, 2.) - .5, .5, fwidth(rxUV.y) + .002);
-        vec3 pc = rxUV.x > 2.5 ? vec3(.56, .55, .5) : vec3(.46, .32, .07);
+        vec3 pc = vec3(.6, .42, .055);   // black-and-yellow, fresh enough to read at dusk
         vec3 pk = mix(vec3(.035, .034, .032), pc, k);
         pk = mix(pk, pk * vec3(.8, .76, .68) + vec3(.035, .03, .02), .35 + .35 * rxN(cu * 1.7));
         float peel = smoothstep(.66, .8, rxF(cu * vec2(6., 9.))) * (1. - smoothstep(25., 60., rxDist));

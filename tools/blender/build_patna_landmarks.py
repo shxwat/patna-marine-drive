@@ -1,6 +1,6 @@
 # Builds the two Patna Junction landmarks as game models:
 #   station.glb / station_lod1.glb                 Patna Junction main building (2018-19 mural facade, as photographed 2019-2024)
-#   mahavir-mandir.glb / mahavir-mandir_lod1.glb   Mahavir Mandir (Hanuman temple) with its two stepped shikharas
+#   mahavir-mandir.glb / mahavir-mandir_lod1.glb   Mahavir Mandir (Hanuman temple) with its two Nagara shikharas
 #
 #   node tools/assets/landmark-atlas.mjs            # paints the decal atlases (Devanagari/Urdu signs, murals)
 #   Blender -b --factory-startup --python tools/blender/build_patna_landmarks.py -- \
@@ -681,8 +681,104 @@ def build_temple(lod):
         flag_tri(cx + 0.3, cz, y + 6.4, 2.6, 1.6, tag)
         return y + 4.2
 
-    top_big = shikhara(-15.5, 0.0, 15.5, 11, 2.1, 1.15, BH + 0.25, 'big')
-    top_small = shikhara(0.5, -0.5, 11.0, 9, 1.95, 1.0, BH + 1.9, 'small')
+    # ---- Nagara shikharas: a curvilinear (rekha) tower on a pancha-ratha plan (corner, intermediate and central
+    # projections running the full height), bhumi courses dividing it into storeys, small replica spires
+    # (urushringas) clustered against the faces, then the ribbed amalaka, the gold kalash and the saffron flag.
+    def ratha_plan():
+        face = [(-1.0, 1.0), (-0.6, 1.0), (-0.6, 1.07), (-0.24, 1.07), (-0.24, 1.15), (0.24, 1.15), (0.24, 1.07), (0.6, 1.07), (0.6, 1.0)]
+        pts = []
+        for r in range(4):       # +z face, then +x, -z, -x: (x, z) -> (z, -x) per quarter turn
+            for (a, b) in face:
+                for _ in range(r):
+                    a, b = b, -a
+                pts.append((a, b))
+        return pts
+    PLAN = ratha_plan()
+
+    def loft(cx, cz, hw, rings, ang=0.0):
+        """rings: [(y, scale, material)] bottom to top; the band between ring i and i+1 takes ring i's material"""
+        c, s_ = math.cos(ang), math.sin(ang)
+        def P(k, y, sc):
+            a, b = PLAN[k]; a *= hw * sc; b *= hw * sc
+            return (cx + a * c + b * s_, y, cz - a * s_ + b * c)
+        n = len(PLAN)
+        for i in range(len(rings) - 1):
+            (y0, s0, m), (y1, s1, _) = rings[i], rings[i + 1]
+            for k in range(n):
+                k2 = (k + 1) % n
+                quad(m, [P(k, y0, s0), P(k2, y0, s0), P(k2, y1, s1), P(k, y1, s1)])
+        yt, st, _ = rings[-1]
+        top = [P(k, yt, st) for k in range(n)]
+        for k in range(n):
+            quad('shikhara_white', [(cx, yt, cz), top[(k + 1) % n], top[k]][::-1])
+
+    def tower_rings(y0, H, bands, sub, leds=True):
+        prof = lambda t: 1 - 0.64 * t ** 2.05
+        rings = []
+        for b in range(bands):
+            ta, tb = b / bands, (b + 1) / bands
+            for j in range(sub):
+                t = ta + (tb - ta) * j / sub
+                rings.append((y0 + H * t, prof(t), 'shikhara_white'))
+            if b < bands - 1:     # bhumi course: a projecting band at the top of each storey
+                y, sc = y0 + H * tb, prof(tb)
+                lip = max(0.12, 0.022 * H)
+                rings.append((y, sc, 'marble'))
+                rings.append((y, sc * 1.045, ('led_yellow', 'led_white', 'led_purple')[b % 3] if leds else 'maroon'))
+                rings.append((y + 0.07, sc * 1.045, 'maroon'))
+                rings.append((y + lip, sc * 1.045, 'marble'))
+                rings.append((y + lip, sc, 'shikhara_white'))
+        rings.append((y0 + H, prof(1.0), 'shikhara_white'))
+        return rings
+
+    def amalaka(cx, cz, y0, R, seg):
+        prev = None
+        for j in range(7):
+            t = j / 6; ph = -math.pi / 2 + t * math.pi
+            ring = []
+            for i in range(seg):
+                a = i / seg * TAU
+                rib = 1 + 0.07 * abs(math.cos(a * seg / 4))
+                rr = R * (0.55 + 0.45 * math.cos(ph)) * rib
+                ring.append((cx + math.cos(a) * rr, y0 + R * 0.42 * (1 + math.sin(ph)), cz + math.sin(a) * rr))
+            if prev:
+                for i in range(seg):
+                    k = (i + 1) % seg
+                    quad('shikhara_white', [prev[i], ring[i], ring[k], prev[k]][::-1], None, True)
+            prev = ring
+        return y0 + R * 0.84
+
+    def nagara(cx, cz, hw, y0, H, tag, bands):
+        sub = 3 if lod == 0 else 1
+        # vedibandha: a moulded plinth course under the tower
+        loft(cx, cz, hw * 1.08, [(y0, 1.0, 'marble'), (y0 + 0.5, 1.0, 'maroon'), (y0 + 0.62, 1.0, 'marble'), (y0 + 0.9, 1.0, 'marble')])
+        loft(cx, cz, hw, tower_rings(y0 + 0.9, H, bands, sub))
+        # urushringas on each central projection, a second smaller row above on the big tower
+        rows = [(0.0, 0.5, 0.46)] + ([(0.3, 0.34, 0.3)] if lod == 0 and H > 24 else [])
+        for (tz, hs, hh) in rows:
+            for r in range(4):
+                ax, az = [(0, 1), (1, 0), (0, -1), (-1, 0)][r]
+                t0 = tz
+                sc0 = 1 - 0.64 * t0 ** 2.05
+                off = hw * 1.15 * sc0 + hw * hs * 0.55
+                ux, uz = cx + ax * off * 0.86, cz + az * off * 0.86
+                uy = y0 + 0.9 + H * t0
+                loft(ux, uz, hw * hs, tower_rings(uy, H * hh, max(2, bands // 2), sub, leds=False))
+                amalaka(ux, uz, uy + H * hh, hw * hs * 0.5, 16)
+        yt = y0 + 0.9 + H
+        rt = hw * 0.36
+        cyl('shikhara_white', cx, cz, yt, yt + 0.5, rt * 0.82, rt * 0.7, seg=24)      # griva (neck)
+        ya = amalaka(cx, cz, yt + 0.5, rt * 1.25, 32 if lod == 0 else 16)
+        cyl('gold', cx, cz, ya, ya + 0.35, rt * 0.35, rt * 0.42, seg=16)
+        dome('gold', cx, cz, ya + 0.35, rt * 0.45, rt * 0.75, seg=16, rings=5, bulb=0.3)          # kalash
+        cyl('gold', cx, cz, ya + 0.35 + rt * 0.75, ya + 0.35 + rt * 0.75 + 1.4, 0.12, 0.02, seg=8)
+        fy = ya + 0.35 + rt * 0.75
+        cyl('steel', cx + 0.4, cz, fy - 1.0, fy + 4.5, 0.05, 0.04, seg=6, cap=False)
+        flag_tri(cx + 0.4, cz, fy + 4.4, 3.0, 1.8, tag)
+        return fy + 1.4
+
+    top_big = nagara(-15.5, 0.0, 6.6, BH + 0.25, 27.0, 'big', 7)
+    top_small = nagara(0.5, -0.5, 4.6, BH + 1.9, 17.0, 'small', 5)
     # chhatri pavilion on the north-east of the roof
     cx, cz = 11.5, 5.0; y0 = BH + 1.9
     box('marble', cx - 2.4, cx + 2.4, y0, y0 + 0.4, cz - 2.4, cz + 2.4)
