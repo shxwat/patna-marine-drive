@@ -298,6 +298,8 @@ export function cityLandmarks(scene, W, { allB, index, land, terrain }) {
   addGolghar(scene, W, GOLGHAR, terrain.at(GOLGHAR.x, GOLGHAR.z) + 0.045);
   gandhiMaidan(scene, W, land, terrain);
   gandhiStatue(scene, W, terrain);
+  karunaStupa(scene, W, terrain);
+  highCourtDome(scene, terrain);
   const nObb = W.streetTiles ? 0 : addHouseColliders(W, allB, index).length;
   stats.obbs = nObb;
   return stats;
@@ -417,9 +419,59 @@ function gandhiStatue(scene, W, terrain) {
     const staff = cyl(0.11, 0.13, h.y + 1.2, 8, h.x, (h.y + 1.2) / 2, h.z + 0.5); staff.rotateX(-0.04);
     const parts = [geo, staff.toNonIndexed()];
     for (const g of parts) { g.deleteAttribute('uv'); if (!g.attributes.normal) g.computeVertexNormals(); }
+    // the real bronze has two children walking with him, one each side
+    for (const side of [-1, 1]) {
+      const kid = statueFigure(7, 'walk', side < 0 ? 0.55 : 0.1);
+      if (!kid) continue;
+      const kk = 7.4 / kid.height, kg = kid.geo; kg.scale(kk, kk, kk); kg.translate(side * 2.35, 0, -0.35);
+      kg.deleteAttribute('uv'); parts.push(kg);
+    }
     const all = merge(parts); all.rotateY(yaw); all.translate(x, top, z);
-    const bronze = new THREE.MeshStandardMaterial({ color: 0x6a4a2c, metalness: 0.85, roughness: 0.38 });
+    const bronze = new THREE.MeshStandardMaterial({ color: 0x4e3622, metalness: 0.85, roughness: 0.4 });
     const m = new THREE.Mesh(all, bronze); m.castShadow = m.receiveShadow = true; m.name = 'Gandhi statue'; scene.add(m);
   }
   W.addOBB(x, z, 9.2, 9.2, yaw);
+}
+
+// Patliputra Karuna Stupa, Buddha Smriti Park (2010), beside Patna Junction: a 200 ft (61 m) white stupa, the
+// relic hall a glazed drum under the dome, walkways circling it on three levels up to a viewing terrace.
+const STUPA = { x: -1482, z: -401 };
+function karunaStupa(scene, W, terrain) {
+  const { x, z } = STUPA, y = terrain.at(x, z) - 0.05;
+  const white = [], glass = [];
+  const ring = (r0, r1, y0, y1, col, seg = 48, list = white) => { const g = new THREE.CylinderGeometry(r1, r0, y1 - y0, seg, 1); g.translate(x, y + (y0 + y1) / 2, z); list.push(paint(g, col)); };
+  // podium and the two circling walkways with their parapets
+  ring(30, 30, 0, 3.2, 0xdedbd3); ring(30.4, 30.4, 3.2, 4.1, 0xf4f2ec);
+  ring(25.5, 25.5, 3.2, 7.4, 0xe4e1d9); ring(25.9, 25.9, 7.4, 8.3, 0xf4f2ec);
+  // relic hall: a structurally glazed drum between white bands
+  ring(21.5, 21.5, 7.4, 8.4, 0xf2f0ea); ring(21.1, 21.1, 8.4, 14.6, 0x2c3a44, 48, glass); ring(21.6, 21.6, 14.6, 16.0, 0xf2f0ea);
+  // the dome (anda): a full half-sphere slightly raised
+  const prof = []; for (let i = 0; i <= 16; i++) { const a = i / 16 * Math.PI / 2; prof.push(new THREE.Vector2(Math.max(0.01, 21.6 * Math.cos(a)), 16 + 25 * Math.sin(a))); }
+  const dome = new THREE.LatheGeometry(prof, 64); dome.translate(x, y, z); white.push(paint(dome, 0xf4f2ec));
+  // harmika, then the chhatra spire of stacked discs to 61 m
+  white.push(paint(box(6.4, 3.2, 6.4, x, y + 41 + 1.6, z), 0xeeebe4), paint(box(7.4, 0.5, 7.4, x, y + 44.45, z), 0xf4f2ec));
+  for (let k = 0; k < 7; k++) { const r = 3.1 - k * 0.36, yy = 45 + k * 1.9; ring(r, r * 0.92, yy, yy + 0.55, 0xf2f0ea); ring(0.55, 0.55, yy + 0.55, yy + 1.9, 0xe8e5de, 12); }
+  const tip = new THREE.ConeGeometry(0.55, 2.7, 12); tip.translate(x, y + 59.6, z); white.push(paint(tip, 0xd9b45a));
+  const m = new THREE.Mesh(merge(white), new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.62 }));
+  m.castShadow = m.receiveShadow = true; m.name = 'Karuna Stupa'; scene.add(m);
+  const gl = new THREE.Mesh(merge(glass), new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.08, metalness: 0.6, emissive: 0x2a1c08 }));
+  gl.name = 'Karuna Stupa glass'; scene.add(gl);
+  W.addOBB(x, z, 21, 21, 0);
+}
+
+// Patna High Court (1916): the dome over the main hall rising above the white colonnaded ranges, which come
+// from the building data (landmark-patch.js paints them white at four storeys).
+const COURT = { x: -1246, z: -1454 };   // over the main hall, the thickest part of the U-shaped range
+function highCourtDome(scene, terrain) {
+  const { x, z } = COURT, y = terrain.at(x, z) + 12.85;
+  const parts = [];
+  const drum = new THREE.CylinderGeometry(7.2, 7.2, 4.2, 32); drum.translate(x, y + 2.1, z); parts.push(paint(drum, 0xefece4));
+  for (let k = 0; k < 16; k++) { const a = k / 16 * Math.PI * 2; parts.push(paint(box(0.7, 3.6, 0.7, x + Math.cos(a) * 7.45, y + 2.1, z + Math.sin(a) * 7.45), 0xf7f5ef)); }
+  const cor = new THREE.CylinderGeometry(7.9, 7.9, 0.6, 32); cor.translate(x, y + 4.5, z); parts.push(paint(cor, 0xf7f5ef));
+  const prof = []; for (let i = 0; i <= 12; i++) { const a = i / 12 * Math.PI / 2; prof.push(new THREE.Vector2(Math.max(0.01, 7.4 * Math.cos(a)), 4.8 + 7.2 * Math.sin(a))); }
+  const dome = new THREE.LatheGeometry(prof, 40); dome.translate(x, y, z); parts.push(paint(dome, 0xe9e6de));
+  const lan = new THREE.CylinderGeometry(1.1, 1.3, 2.2, 12); lan.translate(x, y + 13.1, z); parts.push(paint(lan, 0xf7f5ef));
+  const cap = new THREE.ConeGeometry(1.3, 1.6, 12); cap.translate(x, y + 15, z); parts.push(paint(cap, 0xe9e6de));
+  const m = new THREE.Mesh(merge(parts), new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.7 }));
+  m.castShadow = m.receiveShadow = true; m.name = 'Patna High Court dome'; scene.add(m);
 }

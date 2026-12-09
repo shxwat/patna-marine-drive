@@ -11,12 +11,21 @@ const FH = 3.1, PLINTH = 0.45;   // city-houses.js storey height and plinth
 export const LANDMARK_SPECS = [
   { n: 'Biscomaun Towers', x: -306.5, z: 81.8, floors: 18, paint: 0xe9e6de },
   { n: 'SriKrishna Memorial Hall', x: 12.6, z: 687.8, floors: 5, paint: 0xe6dcc4 },
-  { n: 'City Centre Mall', x: -254.9, z: -490.8, floors: 8, paint: 0xd9dde0, clearInside: true },
+  { n: 'City Centre Mall', x: -254.9, z: -490.8, floors: 5, paint: 0xd9dde0, clearInside: true },   // a 4-storey arcade
   { n: 'Udyog Bhavan', x: -400.1, z: 875, floors: 7, paint: 0xdccaa2 },
   { n: 'Srikrishna Science Centre', x: -410.6, z: 108.7, floors: 4, paint: 0xd8c39a, r: 12 },
 ];
-// open ground the survey covered with a footprint: the Gandhi statue's plinth
-export const LANDMARK_CLEAR = [{ x: -137.1, z: 253.5, r: 14 }];
+// open ground the survey covered with a footprint: the Gandhi statue's plinth; the Karuna Stupa's podium at
+// Buddha Smriti Park (cityside.js builds the stupa itself)
+export const LANDMARK_CLEAR = [{ x: -137.1, z: 253.5, r: 14 }, { x: -1482, z: -401, r: 40 }];
+// Campuses whose every footprint takes one finish. Bihar Museum (Maki and Associates, 2017): low pavilions in
+// rust-brown corten south of Bailey Road (x < xMax keeps the north side out). Patna High Court (1916): white
+// neo-classical ranges; cityside.js adds the dome over the main hall.
+export const LANDMARK_ZONES = [
+  { n: 'Bihar Museum', x: -1335, z: -1870, r: 135, xMax: -1215, paint: 0x8a4a2a, maxFloors: 4, kind: 'gallery' },
+  { n: 'Patna High Court', x: -1240, z: -1440, r: 130, minArea: 1800, paint: 0xf1eee6, floors: 4, replace: true },
+];
+const areaOf = (pts) => { let a = 0; for (let i = 0, j = pts.length - 1; i < pts.length; j = i++) a += pts[j][0] * pts[i][1] - pts[i][0] * pts[j][1]; return Math.abs(a) / 2; };
 
 const centroid = (pts) => { let x = 0, z = 0; for (const p of pts) { x += p[0]; z += p[1]; } return [x / pts.length, z / pts.length]; };
 const inside = (pts, x, z) => {
@@ -45,6 +54,17 @@ export function patchLandmarks(list) {
     best.h = s.top; best.landmark = L.n;
     if (best.color) best.color = [(L.paint >> 16) & 255, (L.paint >> 8) & 255, L.paint & 255].map((v) => srgbToLinear(v / 255));
     hits.push([best, L]); n++;
+  }
+  const named = new Set(hits.map(([b]) => b));
+  for (const Z of LANDMARK_ZONES) for (const b of list) {
+    if (named.has(b)) continue;
+    const [cx, cz] = centroid(b.pts);
+    if (Math.hypot(cx - Z.x, cz - Z.z) > Z.r || (Z.xMax !== undefined && cx > Z.xMax) || (Z.minArea && areaOf(b.pts) < Z.minArea)) continue;
+    const s = b.spec ||= {}, floors = Z.floors ?? Math.max(1, Math.min(Z.maxFloors, s.floors || Math.round((b.h - PLINTH) / FH)));
+    Object.assign(s, { floors, kind: Z.kind || 'inst', paint: Z.paint, parapet: 1, unfinished: false, top: PLINTH + floors * FH });
+    b.h = s.top; b.landmark = Z.n;
+    if (b.color) b.color = [(Z.paint >> 16) & 255, (Z.paint >> 8) & 255, Z.paint & 255].map((v) => srgbToLinear(v / 255));
+    n++;
   }
   for (let i = list.length - 1; i >= 0; i--) {
     const b = list[i]; if (b.landmark) continue;

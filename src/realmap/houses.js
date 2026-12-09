@@ -110,7 +110,7 @@ function polyHouse(K, b, ctx) {
   const [cx, cz] = centroid(pts);
   const wall = new THREE.Color(s.paint), dark = wall.clone().multiplyScalar(0.8);
   const concrete = new THREE.Color(0x9a958b).multiplyScalar(0.85 + R() * 0.25);
-  const kind = s.kind, apt = kind === 'apt' || kind === 'inst', brick = kind === 'brick', cement = kind === 'cement', shed = kind === 'shed';
+  const kind = s.kind, gallery = kind === 'gallery', apt = kind === 'apt' || kind === 'inst' || gallery, brick = kind === 'brick', cement = kind === 'cement', shed = kind === 'shed';
   const tint = brick || cement ? WHITE : wall;
   const floors = s.floors, topY = s.top;
   const winA = pick(R, CELL.win), winB = R() < 0.6 ? winA : pick(R, CELL.win);
@@ -146,7 +146,8 @@ function polyHouse(K, b, ctx) {
         const t0 = k / nb, t1 = (k + 1) / nb;
         const bl = [Lp[0] + (Rp[0] - Lp[0]) * t0, Lp[1] + (Rp[1] - Lp[1]) * t0], br = [Lp[0] + (Rp[0] - Lp[0]) * t1, Lp[1] + (Rp[1] - Lp[1]) * t1];
         let cell, win = false, c = isBrick || cement ? WHITE : wall;
-        if (nb === 1 && L < 1.7) cell = isBrick ? CELL.brickPlain : apt ? CELL.aptBlank : plain;
+        if (gallery) cell = CELL.aptBlank;   // a museum's closed panelled walls (Bihar Museum's corten)
+        else if (nb === 1 && L < 1.7) cell = isBrick ? CELL.brickPlain : apt ? CELL.aptBlank : plain;
         else if (shed) cell = R() < 0.7 ? CELL.cement : (R() < 0.5 ? CELL.tin : CELL.brickPlain);
         else if (role === 'party') cell = isBrick ? CELL.brickPlain : cement ? CELL.cement : apt ? CELL.aptBlank : (R() < 0.6 ? sideA : sideB);
         else if (role === 'street') {

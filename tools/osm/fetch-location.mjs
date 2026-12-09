@@ -38,6 +38,7 @@ async function overpass(q) {
   throw new Error('Overpass failed');
 }
 for (const [name, body] of Object.entries(LAYERS)) {
+  if (LOCATIONS[id].layers && !LOCATIONS[id].layers.includes(name)) continue;
   const file = path.join(CACHE, name + '.json');
   if (!force && fs.existsSync(file)) { console.log(`${name}: cached`); continue; }
   const text = await overpass(`[out:json][timeout:120];(${body});out ${OUT[name]};`);
