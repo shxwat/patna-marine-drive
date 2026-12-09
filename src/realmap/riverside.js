@@ -80,6 +80,9 @@ export function ghatSites(poiGhats, eb, blocked = () => false) {
         if (best >= 0) break;
       }
       if (best >= 0) i = best;
+      // nowhere near has room for a flight: no ghat there (a gate onto steps that cannot fit would open the
+      // parapet onto a sheer drop or leave an opening with nothing behind it)
+      if (eb.b[i] !== 1 && !fits(i)) return;
     }
     const uMax = firstBlock(i);
     if (i < 30 || i > eb.n - 30) return;                     // beyond the road ends (turnaround pads)
