@@ -6,11 +6,12 @@
 //  - landmarks: Golghar (ported from the compact world), Gandhi Maidan boundary wall and gates
 //  - colliders (OBBs) for the houses near the road
 import * as THREE from 'three';
-import { A } from '../assets.js';
-import { rng, merge, box, paint } from '../geo.js';
+import { A, statueFigure } from '../assets.js';
+import { rng, merge, box, paint, cyl } from '../geo.js';
 import { splatMaterial, soilWeights } from '../ground-pbr.js';   // [rx-ground]
 import { shrubGeometry, foliageMaterial } from './trees.js';   // [rx-ground]
 import { addGolghar } from '../patna.js';
+import { patchLandmarks } from './landmark-patch.js';
 import { signTexture } from '../tex.js';
 import { grillTexture } from '../city-atlas.js';
 import { EMB, GROUND, PARAPET } from './data.js';
@@ -44,6 +45,7 @@ export function prepareCity({ allB, index, citySide, streets, land, cws }) {
     const r = index.query(cx, cz, 30, -1, q);
     if (r && Math.abs(r.u) < PARAPET + 2 * EMB) b.noDetail = true;
   }
+  patchLandmarks(allB);   // real heights / finishes for the named landmarks, the Gandhi statue's ground cleared
   return { mohallaInfill: nInfill };
 }
 
@@ -295,6 +297,7 @@ export function cityLandmarks(scene, W, { allB, index, land, terrain }) {
   const stats = {}, q = {};
   addGolghar(scene, W, GOLGHAR, terrain.at(GOLGHAR.x, GOLGHAR.z) + 0.045);
   gandhiMaidan(scene, W, land, terrain);
+  gandhiStatue(scene, W, terrain);
   const nObb = W.streetTiles ? 0 : addHouseColliders(W, allB, index).length;
   stats.obbs = nObb;
   return stats;
@@ -378,4 +381,45 @@ function gandhiMaidan(scene, W, land, terrain) {
     for (const s of [-1, 1]) gp.push(paint(box(0.7, 4.2, 0.7, gateAt.x + Math.cos(gateAt.yaw) * 0 + Math.sin(gateAt.yaw) * s * 3, terrain.at(gateAt.x, gateAt.z) + 2.1, gateAt.z + Math.cos(gateAt.yaw) * s * 3), 0xc9b79a));
     scene.add(new THREE.Mesh(merge(gp), mas));
   }
+}
+
+// The Mahatma Gandhi statue at Gandhi Maidan (unveiled 2013, sculptor Ram Sutar): about 72 ft in all, a
+// 40 ft bronze on a 24 ft pedestal over 8 ft of steps. Turned to face across the maidan.
+const STATUE = { x: -137.1, z: 253.5 }, MAIDAN = { x: -300, z: 508 };
+function gandhiStatue(scene, W, terrain) {
+  const { x, z } = STATUE, y = terrain.at(x, z) - 0.05;
+  const yaw = Math.atan2(MAIDAN.x - x, MAIDAN.z - z), c = Math.cos(yaw), s = Math.sin(yaw);
+  const stone = [], STEP = 0.6;
+  // four broad steps (2.4 m), a red sandstone base course, the granite pedestal shaft and its cornice
+  for (let k = 0; k < 4; k++) stone.push(paint(box(18 - k * 1.6, STEP, 18 - k * 1.6, x, y + STEP * (k + 0.5), z, yaw), k % 2 ? 0xc9bfae : 0xd3cab9));
+  const p0 = y + 4 * STEP;
+  stone.push(paint(box(9.2, 1.2, 9.2, x, p0 + 0.6, z, yaw), 0xa0553c));
+  stone.push(paint(box(9.6, 0.25, 9.6, x, p0 + 1.32, z, yaw), 0xd8cdb8));
+  const shaft = new THREE.BoxGeometry(6.6, 5.0, 6.6), sp = shaft.attributes.position;
+  for (let i = 0; i < sp.count; i++) if (sp.getY(i) > 0) { sp.setX(i, sp.getX(i) * 0.88); sp.setZ(i, sp.getZ(i) * 0.88); }
+  shaft.computeVertexNormals(); shaft.rotateY(yaw); shaft.translate(x, p0 + 1.45 + 2.5, z);
+  stone.push(paint(shaft, 0x7d746a));
+  stone.push(paint(box(6.6, 0.45, 6.6, x, p0 + 6.2, z, yaw), 0xd8cdb8), paint(box(6.0, 0.7, 6.0, x, p0 + 6.75, z, yaw), 0x6f675e));
+  const top = p0 + 7.1;
+  // four flood lights on the lowest step, aimed up at the figure
+  for (const [a, b] of [[-1, -1], [1, -1], [-1, 1], [1, 1]]) stone.push(paint(box(0.5, 0.4, 0.5, x + (a * c + b * s) * 8.2, y + STEP + 0.2, z + (-a * s + b * c) * 8.2), 0x2b2b2b));
+  const mas = new THREE.Mesh(merge(stone), new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.82 }));
+  mas.castShadow = mas.receiveShadow = true; mas.name = 'Gandhi statue pedestal'; scene.add(mas);
+  // name plaque on the front of the shaft
+  const t = signTexture(['महात्मा गांधी', 'MAHATMA GANDHI'], { w: 512, h: 200, bg: '#3a3229', fg: '#e6c47c', border: '#c9a45c', font: (i) => (i ? 'bold 56px Georgia, serif' : 'bold 62px "Kohinoor Devanagari", "Noto Sans Devanagari", serif') });
+  const pl = new THREE.PlaneGeometry(4.2, 1.64); pl.rotateY(yaw); pl.translate(x + s * 3.08, p0 + 3.6, z + c * 3.08);
+  scene.add(new THREE.Mesh(pl, new THREE.MeshStandardMaterial({ map: t, roughness: 0.5, metalness: 0.2 })));
+  // the bronze: a walking figure with his staff, 12.2 m tall
+  const fig = statueFigure(1, 'walk', 0.32);
+  if (fig) {
+    const k = 12.2 / fig.height, geo = fig.geo; geo.scale(k, k, k);
+    const h = fig.hand.clone().multiplyScalar(k);
+    const staff = cyl(0.11, 0.13, h.y + 1.2, 8, h.x, (h.y + 1.2) / 2, h.z + 0.5); staff.rotateX(-0.04);
+    const parts = [geo, staff.toNonIndexed()];
+    for (const g of parts) { g.deleteAttribute('uv'); if (!g.attributes.normal) g.computeVertexNormals(); }
+    const all = merge(parts); all.rotateY(yaw); all.translate(x, top, z);
+    const bronze = new THREE.MeshStandardMaterial({ color: 0x6a4a2c, metalness: 0.85, roughness: 0.38 });
+    const m = new THREE.Mesh(all, bronze); m.castShadow = m.receiveShadow = true; m.name = 'Gandhi statue'; scene.add(m);
+  }
+  W.addOBB(x, z, 9.2, 9.2, yaw);
 }

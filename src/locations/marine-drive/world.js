@@ -1,5 +1,6 @@
 import { isUnifiedCity } from '../geography.js';
 import { DistrictOverview } from '../../stream/district-overview.js';
+import { patchOverview } from '../../realmap/landmark-patch.js';
 import { StreetTiles } from '../../stream/street-tiles.js';
 // Real-scale JP Ganga Path world (location "marine-drive", src/locations/marine-drive/index.js). Built from OpenStreetMap (assets/osm/, see tools/osm/).
 // Returns the same interface as world.js buildWorld so player.js / main.js work unchanged:
@@ -177,6 +178,7 @@ export async function buildRealWorld(scene, quality = {}, opts = {}) {
     const { bounds, info } = osm.district;
     signs = info.signs; tanks = info.tanks; R = rng(info.seed);
     allB = [];
+    patchOverview(bounds);
     W.overview = new DistrictOverview(bounds);
     stats.osmBuildings = bounds.length / 6;
   } else {

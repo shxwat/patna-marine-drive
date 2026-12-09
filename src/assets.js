@@ -544,6 +544,30 @@ function bakePose(tpl, clip, t) {
   });
   return out;
 }
+// A figure frozen in one frame of a clip as a single static geometry (position + normal only): metres,
+// feet at y = 0, facing +z. Monuments cast it in bronze. `hand` is the right hand's position in that frame.
+export function statueFigure(who = 1, clip = 'walk', t = 0.32) {
+  const tpl = A.people?.[who]; if (!tpl) return null;
+  const root = SkeletonUtils.clone(tpl.root), mx = new THREE.AnimationMixer(root);
+  mx.clipAction(tpl.clips[clip] || tpl.clips.idle).play(); mx.setTime(t); root.updateMatrixWorld(true);
+  const parts = [], v = new THREE.Vector3();
+  root.traverse((o) => {
+    if (!o.isSkinnedMesh) return;
+    o.skeleton.update();
+    const src = o.geometry, n = src.attributes.position.count, pos = new Float32Array(n * 3);
+    for (let i = 0; i < n; i++) { o.getVertexPosition(i, v); v.applyMatrix4(o.matrixWorld); pos[i * 3] = v.x; pos[i * 3 + 1] = v.y; pos[i * 3 + 2] = v.z; }
+    let g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+    if (src.index) g.setIndex(src.index);
+    g = g.toNonIndexed(); g.computeVertexNormals(); parts.push(g);
+  });
+  if (!parts.length) return null;
+  const geo = mergeGeometries(parts, false); geo.computeBoundingBox();
+  const bb = geo.boundingBox, hand = new THREE.Vector3();
+  const bones = getBones(root); bones.RightHand?.getWorldPosition(hand);
+  geo.translate(-(bb.min.x + bb.max.x) / 2, -bb.min.y, -(bb.min.z + bb.max.z) / 2);
+  hand.x -= (bb.min.x + bb.max.x) / 2; hand.y -= bb.min.y; hand.z -= (bb.min.z + bb.max.z) / 2;
+  return { geo, hand, height: bb.max.y - bb.min.y };
+}
 // Shared baked poses keep seated drivers and families inexpensive to instance.
 export function seatedPerson(who, pose = 'sitC') {
   const tpl = who === HERO.name ? A.hero : A.people[who];
