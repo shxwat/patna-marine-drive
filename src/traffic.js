@@ -453,6 +453,25 @@ export class Traffic {
     return true;
   }
 
+  // Knocked off its line by the player: the car skids and spins to rest on its tyres (it no longer follows the
+  // lane), the driver puts the hazards on and waits; once out of sight it is towed away (respawned elsewhere).
+  wreckStep(v, dt, focus) {
+    const w = v.wreck;
+    w.t += dt; v.speed = 0; v.accel = 0; v.braking = true; v.hazard = true; v.sig = 0; v.plan = null;
+    const sp = Math.hypot(w.vx, w.vz), decel = 7.5 * dt;
+    if (sp > decel) { w.vx -= w.vx / sp * decel; w.vz -= w.vz / sp * decel; } else w.vx = w.vz = 0;
+    w.w *= Math.exp(-dt * 2.4);
+    if (Math.abs(w.w) < 0.02) w.w = 0;
+    const nx = v.x + w.vx * dt, nz = v.z + w.vz * dt;
+    if (!this.wreckHits || !this.wreckHits(nx, nz, v)) { v.x = nx; v.z = nz; } else { w.vx *= -0.2; w.vz *= -0.2; }
+    v.yaw += w.w * dt;
+    v.roll = THREE.MathUtils.lerp(v.roll || 0, -w.w * Math.min(sp, 8) * 0.012, 1 - Math.exp(-dt * 8));
+    v.distance = (v.distance || 0) + sp * dt; v.wrot = ((v.wrot || 0) + sp * dt / v.wr) % (Math.PI * 2);
+    this.reindex(v);
+    const away = !focus || Math.hypot(v.x - focus.x, v.z - focus.z) > 45;
+    if (w.t > 12 && sp === 0 && away && !this.inView(v)) { v.wreck = null; v.hazard = false; this.hide(v); v.respawn = 2 + R() * 3; }
+  }
+
   place(v) {
     const p = this.paths[v.lane].sample(v.s, this._o);
     const c = Math.cos(p.yaw), s = Math.sin(p.yaw), off = v.lat + v.latOff;
@@ -748,6 +767,7 @@ export class Traffic {
         if (v.respawn <= 0) this.tryRespawn(v, focus, obstacles);
         continue;
       }
+      if (v.wreck) { this.wreckStep(v, dt, focus); continue; }
       const fromFocus = focus ? Math.hypot(v.x - focus.x, v.z - focus.z) : 1e9, far = fromFocus > 60;
       // left the busy stretch around the player: come back in at its other end
       if (bubble && v.lane < bubble.lanes && fromFocus > bubble.reach && !this.inView(v)) { this.hide(v); v.respawn = R() * .5; continue; }

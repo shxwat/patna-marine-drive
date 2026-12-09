@@ -492,21 +492,41 @@ export class PlayerVehicle {
   collide(world, traffic, others) {
     const L = this.dims.L, rad = this.dims.W / 2 + 0.05, n = this.type === 'bike' ? 2 : 3;
     const fx = Math.sin(this.yaw), fz = Math.cos(this.yaw), tmp = {};
+    // A collision is an impulse between two masses with a little restitution, not a stop: a wall or a bus
+    // takes it all (the car bounces back a touch, harder hits crumple more and bounce less), while a lighter
+    // auto or bike is shoved away and the car carries on with what momentum is left. An off-centre hit spins
+    // the car, the body jolts on its springs, and a car struck hard enough is knocked off its line (traffic.js wreck).
+    const m1 = this.P.mass || 1;
     const apply = (push, off = 0, other) => {
       this.x += push.x; this.z += push.z;
       const d = Math.hypot(push.x, push.z);
       if (d < 1e-6) return;
-      const nx = push.x / d, nz = push.z / d, vn = this.vx * nx + this.vz * nz;
+      const nx = push.x / d, nz = push.z / d;
+      const ovx = other ? (other.speed || 0) * Math.sin(other.yaw) : 0, ovz = other ? (other.speed || 0) * Math.cos(other.yaw) : 0;
+      const vn = (this.vx - ovx) * nx + (this.vz - ovz) * nz;
       if (vn >= 0) return;
-      const bounce = other ? 1.17 : 1.1;
-      this.vx = (this.vx - nx * vn * bounce) * 0.96;
-      this.vz = (this.vz - nz * vn * bounce) * 0.96;
-      if (-vn > this.impact) { this.impact = -vn; this.impactVehicle = other ?? null; }
-      this.spin += off * (nx * fz - nz * fx) * -vn * 0.06;
+      const hit = -vn, e = THREE.MathUtils.lerp(0.3, 0.12, THREE.MathUtils.smoothstep(hit, 3, 16));
+      const m2 = other ? (TYPES[other.type]?.mass || 1) * (other.parked ? 1.6 : 1) : Infinity;
+      const share = m2 === Infinity ? 1 : m2 / (m1 + m2);   // the part of the impulse this car takes
+      const dv = (1 + e) * hit * share;
+      // scraping along a wall or a car keeps most of the sliding speed; a hard hit scrubs some of it
+      const keep = 1 - 0.18 * THREE.MathUtils.smoothstep(hit, 2, 12);
+      const tx = this.vx - (this.vx * nx + this.vz * nz) * nx, tz = this.vz - (this.vx * nx + this.vz * nz) * nz;
+      this.vx += nx * dv - tx * (1 - keep); this.vz += nz * dv - tz * (1 - keep);
+      if (hit > this.impact) { this.impact = hit; this.impactVehicle = other ?? null; this.impactN = { x: nx, z: nz }; }
+      this.spin += off * (nx * fz - nz * fx) * hit * 0.11 * share;
+      // the body pitches and rolls with the blow (nose dips on a frontal hit, the cabin rocks on a side hit)
+      const jolt = Math.min(hit, 14) * share;
+      this.pitchV = (this.pitchV || 0) - (nx * fx + nz * fz) * jolt * 0.09;
+      this.rollV = (this.rollV || 0) + (nx * fz - nz * fx) * jolt * 0.07;
       if (other) {
-        // struck from behind, a vehicle is shoved along its lane; from any other side it only loses speed
+        const j = (1 + e) * hit * m1 / (m1 + m2);   // the struck vehicle's change of speed along the normal
         const along = -(nx * Math.sin(other.yaw) + nz * Math.cos(other.yaw));
-        other.speed = along > 0.35 ? Math.max(other.speed * 0.9, Math.min(-vn, 16) * 0.55 * along) : other.speed * 0.6;
+        if (other.lane !== undefined && !other.parked && hit > 4.5 && other.type !== 'bus' && other.type !== 'truck') {
+          const w = other.wreck ||= { vx: ovx, vz: ovz, w: 0, t: 0 };
+          w.vx -= nx * j; w.vz -= nz * j; w.t = 0;
+          w.w += ((other.x - this.x) * nz - (other.z - this.z) * nx) * j * 0.05;
+        } else other.speed = along > 0.35 ? Math.max(other.speed * 0.9, Math.min(j, 16) * along) : other.speed * (hit > 3 ? 0.35 : 0.6);
       }
     };
     for (let k = 0; k < n; k++) {

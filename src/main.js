@@ -234,6 +234,8 @@ function updateLampLights(fx, fz, dt) {
   }
 }
 const traffic = new Traffic(scene, perLane, quality, world.parked, REAL);
+// a car knocked off its line slides until it meets a kerb, a parapet or a building
+traffic.wreckHits = (x, z, v) => !!world.bounds?.(x, z, v.dims.W / 2, false, undefined, v.y);
 // the location hands traffic its lanes and builds its crowd (src/locations/<id>/index.js attach); a
 // location without attach() gets the shared ones: its lane paths and src/realmap/life.js
 async function attachLocation() {
@@ -728,7 +730,7 @@ function updateCamera(dt) {
     camera.position.x += Math.sin(t*4.71) * j * .55;
   }
   camS.bump = Math.max((camS.bump || 0) * Math.exp(-dt * 12),
-    mode === 'car' && car.impact > 6 ? Math.min(.075, car.impact * .004) : 0);
+    mode === 'car' && car.impact > 3 ? Math.min(.16, car.impact * .009) : 0);
   camera.position.y += camS.bump * motionAmount;
   sky.position.copy(camera.position);
   // Stabilise the orthographic projection in the light's own pixel grid, including on ramps.
