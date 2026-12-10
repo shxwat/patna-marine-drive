@@ -175,11 +175,18 @@ src/locations/             places and the shared coordinate frame
   junction-district.js     streams Patna Junction into the shared world
   marine-drive/            the 21 km Ganga Path world builder
   patna-junction/          station, rail, trains, forecourt, landmarks, station life
+src/core/                  shared primitives: config, settings, geometry, textures, asset loading, collision
+src/render/                post-processing, car reflections, ground and house PBR, scene detail
+src/env/                   time, weather, sky and clouds, sunlight, wet surfaces, city life by hour
+src/audio/                 the mixer (index.js), engines, foley, ambience and synthesis
+src/vehicles/              player and traffic vehicles, lamps, shadows, plates, cabin and doors
+src/people/                pedestrians, crowd, rigs, retargeting, far-LOD people
+src/gameplay/              the player (car and on foot), interactions, inspection, police, player home
+src/ui/                    HUD, pause menu, full map, location picker, touch controls, loading screen
+src/world/                 shared Patna set pieces (props, river surface, city houses);
+  compact/                 the light 3 km drive (?map=compact, the iPhone fallback)
 src/realmap/               OSM-driven world: road, bridges, city, houses, trees, river, lanes, life
 src/stream/                chunk manager, street tiles, workers, cold storage, entity state
-src/env/                   time, weather, lighting, ambience
-src/audio/                 engine and foley sound
-src/*.js                   player, traffic, crowd, people, vehicles, interactions, HUD, menus, sky, effects
 lib/                       three.js (vendored), Draco and Basis decoders, three.js add-ons
 assets/                    models, textures, animations, HDRIs, fonts, baked map data
 tools/                     offline tooling (not deployed)
