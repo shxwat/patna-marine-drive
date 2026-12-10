@@ -23,6 +23,17 @@ function isCourtMain(x, z, span) {
 // open ground the survey covered with a footprint: the Gandhi statue's plinth; the Karuna Stupa's podium at
 // Buddha Smriti Park (cityside.js builds the stupa itself)
 export const LANDMARK_CLEAR = [{ x: -137.1, z: 253.5, r: 14 }, { x: -1482, z: -401, r: 40 }];
+// Golghar Park, the walled garden round Golghar (OSM way 207748176, ODbL), city frame metres. Nothing but the
+// dome stands in it: the survey's detections inside are tree crowns and the fountain (cityside.js builds both).
+export const GOLGHAR_PARK = [[84.6, -161.9], [57.9, -8.7], [-16.5, -19.8], [-14.2, -41.2], [-89.4, -51.6], [-82.0, -114.3], [-63.4, -185.8], [13.8, -172.5]];
+export function inGolgharPark(x, z) {
+  let c = false;
+  for (let i = 0, j = GOLGHAR_PARK.length - 1; i < GOLGHAR_PARK.length; j = i++) {
+    const [xi, zi] = GOLGHAR_PARK[i], [xj, zj] = GOLGHAR_PARK[j];
+    if ((zi > z) !== (zj > z) && x < (xj - xi) * (z - zi) / (zj - zi) + xi) c = !c;
+  }
+  return c;
+}
 // Campuses whose every footprint takes one finish. Bihar Museum (Maki and Associates, 2017): low pavilions in
 // rust-brown corten south of Bailey Road (x < xMax keeps the north side out). Patna High Court (1916): white
 // neo-classical ranges; cityside.js adds the dome over the main hall.
@@ -102,7 +113,7 @@ export function patchLandmarks(list, maidan, courtModel = false) {
   for (let i = list.length - 1; i >= 0; i--) {
     const b = list[i]; if (b.landmark) continue;
     const [cx, cz] = centroid(b.pts);
-    const clear = maidanContains(maidan, cx, cz) || LANDMARK_CLEAR.some((c) => Math.hypot(cx - c.x, cz - c.z) < c.r)
+    const clear = maidanContains(maidan, cx, cz) || LANDMARK_CLEAR.some((c) => Math.hypot(cx - c.x, cz - c.z) < c.r) || inGolgharPark(cx, cz)
       || hits.some(([h, L]) => L.clearInside && inside(h.pts, cx, cz));
     if (clear) { list.splice(i, 1); n++; }
   }
@@ -116,6 +127,6 @@ export function patchOverview(bounds, maidan, courtModel = false) {
     const cx = (bounds[i] + bounds[i + 2]) / 20, cz = (bounds[i + 1] + bounds[i + 3]) / 20;
     for (const L of LANDMARK_SPECS) if (Math.hypot(cx - L.x, cz - L.z) < 8) bounds[i + 4] = Math.round((PLINTH + L.floors * FH) * 10);
     if (courtModel && isCourtMain(cx, cz, (bounds[i + 2] - bounds[i]) / 10)) bounds[i + 4] = -1;
-    if (maidanContains(maidan, cx, cz) || LANDMARK_CLEAR.some(c => Math.hypot(cx - c.x, cz - c.z) < c.r)) bounds[i + 4] = 0;
+    if (maidanContains(maidan, cx, cz) || LANDMARK_CLEAR.some(c => Math.hypot(cx - c.x, cz - c.z) < c.r) || inGolgharPark(cx, cz)) bounds[i + 4] = 0;
   }
 }

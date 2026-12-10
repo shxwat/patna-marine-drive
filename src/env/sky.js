@@ -230,9 +230,12 @@ export async function makeSky() {
             vec3 nrm = vec3(q, sqrt(1.-r2));
             float lit = smoothstep(-.06,.06,dot(nrm, vec3(sinI,0.,uMoonCos)));
             float edge = smoothstep(1.,.86,r2);
-            vec3 moonC = vec3(1.,.96,.88) * (.04 + lit) * (1.-uCloud*.85);
+            vec3 moonC = vec3(1.,.96,.88) * (1.-uCloud*.85);
             float vis = edge * above * (1.-uStorm);
-            light = mix(light, light*.25 + moonC * mix(1.6, .55, uDay), vis * mix(1., .35, uDay));
+            // night: the disc hides the stars behind it and shows a faint earthshine. By day the lit air is
+            // in front of the moon, so the unlit limb is simply sky and only the sunlit part adds to it.
+            light = mix(light, light*.25 + moonC * .064, vis * (1.-uDay));
+            light += moonC * lit * mix(1.6, .19, uDay) * vis;
           }
           float halo = exp(-(1.-md)*900.) * .35 + exp(-(1.-md)*90.) * .08;
           light += vec3(.62,.70,.82) * halo * uMoonLit * (1.-uDay) * above * (1.-uStorm*.8) * (1.-uCloud*.6);

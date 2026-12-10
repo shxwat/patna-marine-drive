@@ -12,7 +12,7 @@ import { rng, merge, box, paint, cyl } from '../core/geo.js';
 import { splatMaterial, soilWeights } from '../render/ground-pbr.js';   // [rx-ground]
 import { shrubGeometry, foliageMaterial } from './trees.js';   // [rx-ground]
 import { addGolghar } from '../world/patna-props.js';
-import { maidanOutline, patchLandmarks } from './landmark-patch.js';
+import { maidanOutline, patchLandmarks, GOLGHAR_PARK } from './landmark-patch.js';
 import { signTexture } from '../core/tex.js';
 import { grillTexture } from '../world/city-atlas.js';
 import { EMB, GROUND, PARAPET } from './data.js';
@@ -324,6 +324,8 @@ export function cityLandmarks(scene, W, { allB, index, land, terrain, courtModel
     }
     W.addOBB(x, z, 16, 16);
   } else addGolghar(scene, W, GOLGHAR, terrain.at(GOLGHAR.x, GOLGHAR.z) + .045);
+  if (golgharModel) golgharPlaster(golgharModel);
+  golgharPark(scene, W, terrain);
   gandhiMaidan(scene, W, land, terrain);
   gandhiStatue(scene, W, terrain);
   if (stupaModel) {
@@ -367,6 +369,79 @@ function minRect(pts) {
     }
   }
   return best;
+}
+
+// The dome's own plaster: Golghar is lime-washed in a pale ochre, not the dark brown of the model's bake.
+function golgharPlaster(model) {
+  const url = new URL('../../assets/models/landmarks/golghar-plaster-ochre.webp', import.meta.url).href;
+  model.traverse((o) => {
+    const m = o.isMesh && o.material;
+    if (!m || m.name !== 'weathered_lime' || !m.map) return;
+    const old = m.map, t = new THREE.TextureLoader().load(url, () => { m.map = t; m.needsUpdate = true; old.dispose(); });
+    t.colorSpace = THREE.SRGBColorSpace; t.flipY = old.flipY; t.wrapS = old.wrapS; t.wrapT = old.wrapT;
+    t.repeat.copy(old.repeat); t.offset.copy(old.offset); t.channel = old.channel; t.anisotropy = old.anisotropy;
+  });
+}
+
+// Golghar Park (OSM way 207748176): the walled garden round the dome. A low brick wall with green railings on
+// the mapped outline, open where the mapped paths cross it, the main gate by the ticket counter on the
+// Golghar Road side, and the fountain pool where OSM has it. Its trees are planted with the district foliage
+// (marine-drive/world.js) so they share the impostor and near-LOD pools.
+const GOLGHAR_GATE = [84.4, -119.2], GOLGHAR_TICKETS = [73.5, -114.4];
+const GOLGHAR_FOUNTAIN = [[-15.9, -102.3], [-30.1, -108.1], [-41.7, -80.2], [-27.5, -74.4]];
+function golgharPark(scene, W, terrain) {
+  const brick = [], rp = [], rn = [], ru = [], ri = [];
+  const onStreet = (x, z) => W.streetCls?.(x, z, 0.6) >= 0;
+  let gate = null;
+  for (let k = 0; k < GOLGHAR_PARK.length; k++) {
+    const a = GOLGHAR_PARK[k], b = GOLGHAR_PARK[(k + 1) % GOLGHAR_PARK.length], L = Math.hypot(b[0] - a[0], b[1] - a[1]);
+    const n = Math.max(1, Math.round(L / 3)), yaw = Math.atan2(b[0] - a[0], b[1] - a[1]);
+    for (let i = 0; i < n; i++) {
+      const t0 = i / n, t1 = (i + 1) / n, p = [a[0] + (b[0] - a[0]) * t0, a[1] + (b[1] - a[1]) * t0], q = [a[0] + (b[0] - a[0]) * t1, a[1] + (b[1] - a[1]) * t1];
+      const mx = (p[0] + q[0]) / 2, mz = (p[1] + q[1]) / 2, l = L / n, y = terrain.at(mx, mz);
+      if (Math.hypot(mx - GOLGHAR_GATE[0], mz - GOLGHAR_GATE[1]) < 4) { if (!gate) gate = { x: mx, z: mz, yaw }; continue; }
+      if (onStreet(mx, mz) || onStreet(p[0], p[1]) || onStreet(q[0], q[1])) continue;   // a mapped path or road crosses here
+      brick.push(paint(box(0.38, 0.7, l, mx, y + 0.35, mz, yaw), 0x9a6a50));
+      if (i % 2 === 0) brick.push(paint(box(0.55, 1.75, 0.55, p[0], y + 0.87, p[1]), 0xc4b393));
+      const nx = Math.cos(yaw), nz = -Math.sin(yaw), i0 = rp.length / 3;
+      rp.push(p[0], y + 0.7, p[1], q[0], y + 0.7, q[1], q[0], y + 1.65, q[1], p[0], y + 1.65, p[1]);
+      for (let c = 0; c < 4; c++) rn.push(nx, 0, nz);
+      ru.push(0, 0, l, 0, l, 1, 0, 1); ri.push(i0, i0 + 1, i0 + 2, i0, i0 + 2, i0 + 3);
+      W.addOBB(mx, mz, 0.22, l / 2, yaw);
+    }
+  }
+  const mas = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.9 });
+  // the fountain pool: a sandstone kerb on the mapped outline round a shallow basin of still water
+  const F = GOLGHAR_FOUNTAIN, fy = terrain.at(-28.8, -91.2);
+  for (let k = 0; k < F.length; k++) {
+    const a = F[k], b = F[(k + 1) % F.length], L = Math.hypot(b[0] - a[0], b[1] - a[1]), yaw = Math.atan2(b[0] - a[0], b[1] - a[1]);
+    brick.push(paint(box(0.5, 0.55, L + 0.5, (a[0] + b[0]) / 2, fy + 0.27, (a[1] + b[1]) / 2, yaw), 0xcdb894));
+    W.addOBB((a[0] + b[0]) / 2, (a[1] + b[1]) / 2, 0.25, L / 2, yaw);
+  }
+  for (const [dx, h] of [[0, 1.1], [0, 1.9]]) brick.push(paint(cyl(h === 1.1 ? 1.4 : 0.5, h === 1.1 ? 1.6 : 0.6, h === 1.1 ? 0.5 : 1.3, 24, -28.8 + dx, fy + (h === 1.1 ? 0.25 : 0.9), -91.2), 0xd2c09c));
+  const water = new THREE.Shape(F.map(([x, z]) => new THREE.Vector2(x, -z)));
+  const wg = new THREE.ShapeGeometry(water); wg.rotateX(-Math.PI / 2); wg.translate(0, fy + 0.38, 0);
+  const wm = new THREE.Mesh(wg, new THREE.MeshStandardMaterial({ color: 0x27342c, roughness: 0.2, metalness: 0 }));
+  wm.receiveShadow = true; wm.name = 'Golghar fountain'; scene.add(wm);
+  // the ticket counter inside the gate
+  const [tx, tz] = GOLGHAR_TICKETS, ty = terrain.at(tx, tz);
+  brick.push(paint(box(3.2, 2.7, 2.4, tx, ty + 1.35, tz, 0.55), 0xe3d6bb), paint(box(3.8, 0.18, 3.0, tx, ty + 2.78, tz, 0.55), 0x7a3b2a));
+  W.addOBB(tx, tz, 1.6, 1.2, 0.55);
+  const m1 = new THREE.Mesh(merge(brick), mas); m1.receiveShadow = m1.castShadow = true; m1.name = 'Golghar Park wall'; scene.add(m1);
+  const railMat = new THREE.MeshStandardMaterial({ map: grillTexture(), alphaTest: 0.45, side: THREE.DoubleSide, color: 0x2f5a3c, roughness: 0.6, metalness: 0.3 });
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(rp, 3)); g.setAttribute('normal', new THREE.Float32BufferAttribute(rn, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(ru, 2)); g.setIndex(ri);
+  scene.add(new THREE.Mesh(g, railMat));
+  if (gate) {   // gate pillars and the name board over the opening
+    const gy = terrain.at(gate.x, gate.z), sx = Math.sin(gate.yaw), sz = Math.cos(gate.yaw), gp = [];
+    for (const s of [-1, 1]) gp.push(paint(box(0.8, 3.6, 0.8, gate.x + sx * s * 2.6, gy + 1.8, gate.z + sz * s * 2.6), 0xd8c7a3));
+    gp.push(paint(box(0.5, 0.45, 6.0, gate.x, gy + 3.85, gate.z, gate.yaw), 0xb9a47e));
+    scene.add(new THREE.Mesh(merge(gp), mas));
+    for (const s of [-1, 1]) W.addOBB(gate.x + sx * s * 2.6, gate.z + sz * s * 2.6, 0.4, 0.4, gate.yaw);
+    const t = signTexture(['गोलघर', 'GOLGHAR'], { hwy: true, w: 512, h: 160, bg: '#6b2f22', font: 'bold 56px "Kohinoor Devanagari", Arial, sans-serif' });
+    const sg = new THREE.PlaneGeometry(4.4, 1.35); sg.rotateY(gate.yaw + Math.PI / 2); sg.translate(gate.x, gy + 4.75, gate.z);
+    scene.add(new THREE.Mesh(sg, new THREE.MeshStandardMaterial({ map: t, roughness: 0.75, side: THREE.DoubleSide })));
+  }
 }
 
 // Gandhi Maidan: the big open ground. Its outline is traced from the land raster (park / pitch cells

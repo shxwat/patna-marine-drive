@@ -2,7 +2,7 @@ import { isUnifiedCity } from '../geography.js';
 import { cityTransform } from '../patna-junction/geo.js';
 import { templePlazaContains, forecourtContains, templeTrees } from '../patna-junction/forecourt.js';
 import { DistrictOverview } from '../../stream/district-overview.js';
-import { maidanOutline, patchOverview } from '../../realmap/landmark-patch.js';
+import { maidanOutline, patchOverview, GOLGHAR_PARK, inGolgharPark } from '../../realmap/landmark-patch.js';
 import { StreetTiles } from '../../stream/street-tiles.js';
 // Real-scale JP Ganga Path world (location "marine-drive", src/locations/marine-drive/index.js). Built from OpenStreetMap (assets/osm/, see tools/osm/).
 // Returns the same interface as world.js buildWorld so player.js / main.js work unchanged:
@@ -635,19 +635,46 @@ export async function buildRealWorld(scene, quality = {}, opts = {}) {
       if (forecourtTrees.has(key)) forecourtTrees.get(key).push(entry);
       else forecourtTrees.set(key, [entry]);
     }
-    // Lush park canopy framing Golghar compound promenade (zero extra draw calls via tile foliage pool)
+    // Golghar Park (OSM way 207748176) under a full canopy of old neem, peepal and ashoka: a row inside the
+    // wall and the lawns filled, clear of the dome's paving, the mapped paths, the fountain, the open-air
+    // theatre and the pitch. Deterministic, so every session plants the same park.
     const golKey = Math.floor(33 / size) + ':' + Math.floor(-53 / size);
-    for (let k = 0; k < 18; k++) {
-      const a = k * Math.PI * 2 / 18 + 0.14;
-      const r = 28.5 + (k % 3) * 4.5;
-      const gx = 33 + Math.cos(a) * r, gz = -53 + Math.sin(a) * r;
-      if (streetCls && streetCls(gx, gz, 2.5) >= 0) continue;
-      const scale = 0.78 + (k % 4) * 0.08, sp = k % 3 === 0 ? 1 : k % 3 === 1 ? 0 : 2;
-      const matrix = new THREE.Matrix4().makeScale(scale, scale, scale).setPosition(gx, terrain.at(gx, gz) + .02, gz);
-      const entry = [sp, ...matrix.elements, .90, .98, .84];
+    const parkTrees = [], hash = (a, b) => { const h = Math.sin(a * 127.1 + b * 311.7) * 43758.5453; return h - Math.floor(h); };
+    const wallDist = (x, z) => {
+      let d = Infinity;
+      for (let i = 0; i < GOLGHAR_PARK.length; i++) {
+        const [ax, az] = GOLGHAR_PARK[i], [bx, bz] = GOLGHAR_PARK[(i + 1) % GOLGHAR_PARK.length], dx = bx - ax, dz = bz - az;
+        const t = Math.max(0, Math.min(1, ((x - ax) * dx + (z - az) * dz) / (dx * dx + dz * dz)));
+        d = Math.min(d, Math.hypot(x - ax - dx * t, z - az - dz * t));
+      }
+      return d;
+    };
+    const openGround = (x, z) => Math.hypot(x - 33, z + 53) < 37 || Math.hypot(x + 28.8, z + 91.2) < 19
+      || Math.hypot(x - 15.5, z + 154) < 14 || (x < -52 && x > -86 && z > -50 && z < -27);
+    const plant = (x, z, k) => {
+      if (!inGolgharPark(x, z) || openGround(x, z) || (streetCls && streetCls(x, z, 2.6) >= 0)) return;
+      if (parkTrees.some(([px, pz]) => Math.hypot(px - x, pz - z) < 6.5)) return;
+      parkTrees.push([x, z, k]);
+    };
+    for (let i = 0; i < GOLGHAR_PARK.length; i++) {   // the row inside the wall
+      const [ax, az] = GOLGHAR_PARK[i], [bx, bz] = GOLGHAR_PARK[(i + 1) % GOLGHAR_PARK.length], L = Math.hypot(bx - ax, bz - az);
+      let nx = -(bz - az) / L, nz = (bx - ax) / L;
+      const mx = (ax + bx) / 2, mz = (az + bz) / 2;
+      if (!inGolgharPark(mx + nx * 3, mz + nz * 3)) { nx = -nx; nz = -nz; }
+      for (let t = 4; t < L - 3; t += 7.5) plant(ax + (bx - ax) * t / L + nx * 3.6, az + (bz - az) * t / L + nz * 3.6, i * 50 + t);
+    }
+    for (let x = -88; x < 86; x += 8.5) for (let z = -186; z < -8; z += 8.5) {   // the lawns
+      const h = hash(x, z), jx = x + (hash(z, x) - .5) * 5, jz = z + (h - .5) * 5;
+      if (h < .58 && wallDist(jx, jz) > 6) plant(jx, jz, x * 7 + z);
+    }
+    for (const [gx, gz, k] of parkTrees) {
+      const r = hash(k, 3.7), scale = .82 + r * .38, sp = r < .5 ? 0 : r < .78 ? 1 : 2;
+      const matrix = new THREE.Matrix4().makeRotationY(hash(k, 9.1) * 6.283).scale(new THREE.Vector3(scale, scale, scale)).setPosition(gx, terrain.at(gx, gz) + .02, gz);
+      const entry = [sp, ...matrix.elements, .88 + r * .06, .97, .82];
       if (forecourtTrees.has(golKey)) forecourtTrees.get(golKey).push(entry);
       else forecourtTrees.set(golKey, [entry]);
     }
+    stats.golgharParkTrees = parkTrees.length;
     const { origin, scaleZ } = cityTransform;
     W.streetTiles.onInstall = (tile, records, foliage) => {
       if (foliage.length) {
@@ -656,6 +683,7 @@ export async function buildRealWorld(scene, quality = {}, opts = {}) {
         const nearTemple = Math.abs((tile.x + .5) * size - origin.x) < size &&
           Math.abs((tile.z + .5) * size - origin.z) < size;
         const outsidePaving = foliage.filter(row => !parkLandmarkPaving(row[13], row[15]) &&
+          !(row[0] < 5 && inGolgharPark(row[13], row[15])) &&
           !(nearTemple && templePlazaContains(row[13] - origin.x, (row[15] - origin.z) / scaleZ)));
         // The authored trees reuse the tile's existing impostor draw and near-LOD pool.
         if (plaza && foliage.some(row => row[0] < 5)) outsidePaving.push(...plaza);
