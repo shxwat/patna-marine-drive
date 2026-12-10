@@ -1,3 +1,4 @@
+import { loadScanReview } from './pedestrians/scan-review.js';
 import * as THREE from 'three';
 import { isIOS } from './settings.js';
 import { DRACOLoader } from '../lib/addons/DRACOLoader.js';
@@ -413,12 +414,14 @@ async function loadMotion(url = ROOT + 'assets/anims/crowd-motion.bin.gz') {
 }
 
 async function loadPeople() {
-  const cast = new URLSearchParams(location.search).get('npc') === 'legacy' ? [] :
+  const npcMode = new URLSearchParams(location.search).get('npc');
+  const scans = npcMode === 'scans' ? loadScanReview(ROOT, loader, loadMotion) : [];
+  const cast = npcMode === 'legacy' ? [] :
     loadPedestrianCast(ROOT, loader, loadMotion).catch(error => {
       console.warn('[pedestrians] using the bundled base cast', error.message);
       return [];
     });
-  const [motion, list, tex, pedestrians] = await Promise.all([
+  const [motion, list, tex, pedestrians, scanReview] = await Promise.all([
     loadMotion().catch(() => loadMotion()).catch(() => ({})),
     Promise.all([...AVATARS, HERO.name].map(name => {
       const url=ROOT+`assets/models/crowd/${name}.glb`;
@@ -426,6 +429,7 @@ async function loadPeople() {
     })),
     loadImpostor('people'),
     cast,
+    scans,
   ]);
   A.people = list.map(({scene: root}, i) => {
     const name = AVATARS[i] || HERO.name, own = motion[AVATARS[i] ? name : HERO.body];
@@ -441,6 +445,7 @@ async function loadPeople() {
   // the player: his own model on man_pattern's body and rig, so he moves with that template's baked clips
   A.hero = A.people.pop();
   A.pedestrians = pedestrians;
+  A.scanReview = scanReview;
   A.peopleAtlas = { tex, n: A.people.length, rows: 9, walkFrames: 8 };
 }
 

@@ -1,0 +1,92 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Patna scan review</title>
+<style>
+  body { background: #181c20; color: #eee; font: 14px system-ui; height: 100dvh; display: flex; flex-direction: column; margin: 0; }
+  nav { display: flex; align-items: center; flex-wrap: wrap; gap: 14px; padding: 10px 14px; }
+  select, button { background: #2b333c; border: 1px solid #586472; border-radius: 4px; color: inherit; padding: 5px 9px; }
+  iframe { flex: 1; width: 100%; border: 0; }
+  output { margin-left: auto; }
+</style>
+<nav aria-label="Photogrammetry review">
+  <label>Scan <select id="actor">
+    <option value="0">HSR0015 · striped sweater</option>
+    <option value="1">HSR0023 · striped polo</option>
+    <option value="2" selected>HSR0028 · button-up shirt</option>
+    <option value="3">HSR0081 · patterned shirt</option>
+    <option value="4">HSR0112 · cardigan</option>
+  </select></label>
+  <label>Distance <select id="distance"><option>1</option><option selected>3</option><option>5</option><option>10</option></select> m</label>
+  <label>Light <select id="light"><option value="day">Daylight</option><option value="sunset">Sunset</option><option value="night">Night</option></select></label>
+  <button id="walk" type="button">Review walk</button>
+  <output id="status" role="status">Loading Collectorate promenade…</output>
+</nav>
+<iframe title="Photogrammetry subjects in Patna Simulation"></iframe>
+<script type="module">
+  import { setupScanReview, atDistance, stageSubjects, startWalk } from './scene.js';
+  const frame = document.querySelector('iframe');
+  const actor = document.querySelector('#actor'), distance = document.querySelector('#distance');
+  const light = document.querySelector('#light'), walk = document.querySelector('#walk');
+  const status = document.querySelector('#status');
+  let game, subjects, ready, playing = false, last, walkTime;
+  function update(dt = 1 / 60) {
+    const person = subjects[Number(actor.value)];
+    if (!playing) stageSubjects(game, [person]);
+    const view = atDistance(game, person, +distance.value, { dt });
+    status.textContent = view.lod + ' · ' + person.appearance;
+  }
+  function loop(now) {
+    if (ready && playing && now - last >= 15) {
+      update(Math.min(.035, (now - last) / 1000));
+      last = now;
+      if (now - walkTime > 6500) {
+        playing = false;
+        walk.textContent = 'Review walk';
+        subjects = setupScanReview(game);
+        update();
+      }
+    }
+    requestAnimationFrame(loop);
+  }
+  function open() {
+    ready = false;
+    playing = false;
+    walk.disabled = true;
+    walk.textContent = 'Review walk';
+    status.textContent = 'Loading Collectorate promenade…';
+    frame.src = '../../../index.html?capture&live=0&npc=scans&q=high&warm=0&time=' + light.value;
+  }
+  frame.addEventListener('load', () => {
+    const start = performance.now();
+    const wait = setInterval(() => {
+      game = frame.contentWindow.__game;
+      if (!game && performance.now() - start < 120000) return;
+      clearInterval(wait);
+      if (!game) { status.textContent = 'The simulator did not initialise.'; return; }
+      try {
+        subjects = setupScanReview(game);
+        for (let i = 0; i < 45; i++) atDistance(game, subjects[+actor.value], +distance.value, { draw: false });
+        ready = true;
+        walk.disabled = false;
+        update();
+      } catch (err) { status.textContent = err.message; }
+    }, 180);
+  });
+  for (const control of [actor, distance]) control.addEventListener('change', () => { if (ready) update(); });
+  light.addEventListener('change', open);
+  walk.addEventListener('click', () => {
+    if (playing) {
+      playing = false;
+      subjects = setupScanReview(game);
+      update();
+    } else {
+      stageSubjects(game, subjects);
+      startWalk(game, subjects);
+      playing = true;
+      last = walkTime = performance.now();
+    }
+    walk.textContent = playing ? 'Return to portrait' : 'Review walk';
+  });
+  open();
+  requestAnimationFrame(loop);
+</script>

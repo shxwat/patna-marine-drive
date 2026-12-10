@@ -1,3 +1,4 @@
+import { FAR_SCAN } from './pedestrians/scan-review.js';
 import * as THREE from 'three';
 import * as SkeletonUtils from '../lib/addons/SkeletonUtils.js';
 import { gaitName } from './pedestrians/gait.js';
@@ -78,7 +79,7 @@ export class FarCrowd {
       }
     }
     root.traverse((source) => {
-      if (!source.isSkinnedMesh) return;
+      if (!source.isSkinnedMesh || (tpl.scan && source.name !== FAR_SCAN)) return;
       const { skeleton, bindMatrix } = source;
       let rig = rigs.find((r) => r.bind.equals(bindMatrix) && r.skeleton.bones.length === skeleton.bones.length
         && skeleton.bones.every((bone, i) => bone === r.skeleton.bones[i] && skeleton.boneInverses[i].equals(r.skeleton.boneInverses[i])));

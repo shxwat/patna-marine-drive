@@ -1,3 +1,5 @@
+import { NEAR_SCAN, FAR_SCAN } from './pedestrians/scan-review.js';
+import { ScanContacts } from './pedestrians/scan-contacts.js';
 import * as THREE from 'three';
 import * as SkeletonUtils from '../lib/addons/SkeletonUtils.js';
 import { A } from './assets.js';
@@ -94,6 +96,11 @@ export class Avatar {
     shareSkeleton(this.meshes);
     this.wardrobe = this.meshes.find((mesh) => mesh.material.name === 'NPC_Wardrobe');
     this.wardrobeBase = this.wardrobe?.material;
+    if (tpl.scan) {
+      this.scanNear = this.root.getObjectByName(NEAR_SCAN);
+      this.scanFar = this.root.getObjectByName(FAR_SCAN);
+      this.scanContacts = new ScanContacts(this.root);
+    }
     this.face = this.meshes.find((mesh) => mesh.morphTargetDictionary?.Blink !== undefined);
     this.mixer = new THREE.AnimationMixer(this.root);
     this.act = {};
@@ -101,6 +108,7 @@ export class Avatar {
     this.w = { idle: 1 }; this.cur = 'idle';
     this.act.idle.setEffectiveWeight(1);
     this.bones = getBones(this.root);
+    if (tpl.scan) this.scanPose = Object.values(this.bones).map(bone => [bone, bone.quaternion.clone()]);
     this.feet = ['Left', 'Right'].map((side) => ({
       thigh: this.bones[side + 'UpLeg'], shin: this.bones[side + 'Leg'], ankle: this.bones[side + 'Foot'],
       toe: this.bones[side + 'ToeBase'],
@@ -114,6 +122,7 @@ export class Avatar {
   dispose() {
     this.root.removeFromParent();
     this.mixer.stopAllAction(); this.mixer.uncacheRoot(this.root);
+    this.scanContacts?.dispose();
     for (const skeleton of new Set(this.meshes.map(m => m.skeleton).filter(Boolean))) skeleton.dispose();
   }
 
@@ -292,6 +301,7 @@ export class Avatar {
     a.time = Math.min(t, c.duration * 0.97);
     if (this.hipSet) { this.bones.Hips.position.copy(this.hipFrom); this.hipSet = false; }
     this.mixer.update(0);
+    if (this.scanPose) for (const [bone, pose] of this.scanPose) pose.copy(bone.quaternion);
     this.pt = 0; this.fw = 0;
     for (const f of this.feet) { f.weight = 0; f.planted = false; f.ok = false; }
   }
@@ -416,6 +426,12 @@ export class Avatar {
       const at = f.weight >= 0.03 ? target.copy(f.lock).sub(current).clampLength(0, 0.30).multiplyScalar(f.weight).add(current) : target.copy(current);
       const sole = this.soleY(i);
       f.rise = Math.max(0, sole - ry);
+      // The fitted scan rest poses contain small sole height differences that should
+      // disappear under body weight while keeping the mocap's swing clearance.
+      if (this.tpl.scan) {
+        if (gait) f.rise *= 1 - THREE.MathUtils.smoothstep(f.weight, .58, .91);
+        else if (motion.standing) f.rise = 0;
+      }
       f.ground = this.footGround(f, at.x, at.z, groundAt);
       drop = Math.min(drop, f.ground - ry);
       if (contact > 0.5) lift = Math.min(lift, f.ground + f.rise - sole);
@@ -437,7 +453,8 @@ export class Avatar {
       const vertical = groundAt && this.sole && f.ground !== undefined;
       if (!vertical && f.weight < 0.03) return;
       f.ankle.getWorldPosition(current);
-      if (f.weight >= 0.03) target.copy(f.lock).sub(current).clampLength(0, 0.30).multiplyScalar(f.weight).add(current);
+      const hold = this.tpl.scan && gait ? THREE.MathUtils.smoothstep(f.weight, 0, .96) : f.weight;
+      if (hold >= 0.03) target.copy(f.lock).sub(current).clampLength(0, 0.30).multiplyScalar(hold).add(current);
       else target.copy(current);
       if (vertical) target.y += f.ground + f.rise + (f.lift || 0) - this.soleY(i);
       else target.y = current.y + (f.lock.y - current.y) * f.weight;
@@ -548,6 +565,9 @@ export class Avatar {
   move(speed, dt, act = 'idle', gait = 'walk', head = 0, motion = {}) {
     const { groundAt, fighting = false, flinch = 0, lockFeet = true, idle = 'idle', tempo = 1 } = motion;
     this.gt = (this.gt || 0) + dt; this.tempo = tempo;
+    // On compressed clips the mixer skips constant keys. Restore the last keyed
+    // pose before solving again to keep IK and head offsets from accumulating.
+    if (this.scanPose) for (const [bone, pose] of this.scanPose) bone.quaternion.copy(pose);
     if (motion.down && this.tpl.clips[motion.down[0]]) {
       if (this.callPhone) this.callPhone.visible = false;
       this.downPose(motion.down[0], motion.down[1], dt);
@@ -589,6 +609,7 @@ export class Avatar {
     }
     if (this.hipSet) { this.bones.Hips.position.copy(this.hipFrom); this.hipSet = false; }
     this.mixer.update(dt);
+    if (this.scanPose) for (const [bone, pose] of this.scanPose) pose.copy(bone.quaternion);
     poseFace(this, motion, speed, act);
     if (motion.steady) this.steady(motion.steady * THREE.MathUtils.smoothstep(speed, 0.1, 0.7) * (1 - THREE.MathUtils.smoothstep(speed, 1.9, 2.5)) * (1 - this.fw), dt);
     if (motion.balance) {
@@ -657,7 +678,7 @@ export class AvatarPool {
   constructor(scene, capacity = 90, { far = false } = {}) {
     this.scene = scene;
     this.capacity = capacity;
-    this.templates = [...A.people, ...(A.pedestrians || [])];
+    this.templates = [...A.people, ...(A.pedestrians || []), ...(A.scanReview || [])];
     this.free = this.templates.map(() => []);
     this.active = new Set();
     this.count = 0;
@@ -758,6 +779,11 @@ export class AvatarPool {
       r.rotation.set(mocapFall ? 0 : -f * Math.PI / 2 * 0.96, p.yaw, 0, 'YXZ'); r.scale.setScalar(p.s);
       const d2 = (p.x - fx) ** 2 + (p.z - fz) ** 2;
       a.shadow(d2 < 19 ** 2);
+      if (a.scanNear) {
+        const near = d2 < (a.scanNear.visible ? 8.5 : 7.5) ** 2;
+        a.scanNear.visible = near;
+        a.scanFar.visible = !near;
+      }
       if (p.doPunch) { a.punch(p.doPunch); p.doPunch = 0; }
       p.poseTime = (p.poseTime || 0) + dt;
       lod.s.set(p.x, p.y + 0.9 * p.s, p.z);
@@ -790,6 +816,7 @@ export class AvatarPool {
         alignFeet: Boolean(a.tpl.pedestrian) && d2 < 12 ** 2,
         reaction: f > 0 && d2 < 22 ** 2 ? {time:p.mode === 'getup' ? p.upT : p.downT, recovering:p.mode === 'getup',vx:p.kx,vz:p.kz} : null,
       });
+      if (a.scanContacts) a.scanContacts.update(a, p.y, d2 < 12 ** 2 && !down && !f ? groundAt : null);
       if (!down && !f && (p.umbO > 0.02 || p.coverO > 0.02)) weatherArms(a, p);
       a.posed = true;
     }

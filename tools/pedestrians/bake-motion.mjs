@@ -4,10 +4,11 @@ import os from 'node:os';
 import path from 'node:path';
 import { ROOT, launch, openPage } from '../headless.mjs';
 
+const scan = process.argv.includes('--scans');
 const scratch = await mkdtemp(path.join(os.tmpdir(), 'patna-npc-motion-'));
 const { browser, context } = await launch();
 try {
-  const { page, errors } = await openPage(context, 'tools/bake-crowd-motion.html?npc');
+  const { page, errors } = await openPage(context, scan ? 'tools/bake-crowd-motion.html?npc=scans' : 'tools/bake-crowd-motion.html?npc');
   const download = page.waitForEvent('download', { timeout: 180_000 });
   await page.getByRole('button', { name: 'Bake crowd motion' }).click();
   const file = path.join(scratch, 'motion.bin.gz');
@@ -16,7 +17,7 @@ try {
   if (errors.length) throw new Error(errors.join('\n'));
   const pack = spawnSync(process.execPath, [path.join(ROOT, 'tools/assets/pack-motion.mjs'), file], { stdio: 'inherit' });
   if (pack.status !== 0) throw new Error('Motion pack compression failed.');
-  await rename(file, path.join(ROOT, 'assets/pedestrians/motion.bin.gz'));
+  await rename(file, path.join(ROOT, scan ? 'assets/pedestrians/scans/motion.bin.gz' : 'assets/pedestrians/motion.bin.gz'));
 } finally {
   await browser.close();
   await rm(scratch, { recursive: true, force: true });

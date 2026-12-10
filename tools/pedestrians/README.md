@@ -12,6 +12,8 @@ This worktree starts from the committed simulator at `4ce462a`. The test scene r
 | Rendering | Full rigs close to the camera, vertex-animation textures farther out, cards at the outer distance | Skinned near rigs share textures and pose data. Distant instances sample shared half-float bone rows and use the same gait choice and stride phase. Far cards reuse the existing atlas. |
 | Load | Distance and weather already adjusted the crowd budget | The extra city cells stream by distance. The main quality budget shortens the expensive pose tiers and reduces city streaming reach under load. |
 
+The [photogrammetry review](scans/README.md) documents the five licensed scan assets and their separate visual verification scene.
+
 ## Running and reproducing
 
 Serve this worktree on its own port.
