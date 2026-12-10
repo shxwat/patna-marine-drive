@@ -505,7 +505,9 @@ export class PlayerVehicle {
       const ovx = other ? (other.speed || 0) * Math.sin(other.yaw) : 0, ovz = other ? (other.speed || 0) * Math.cos(other.yaw) : 0;
       const vn = (this.vx - ovx) * nx + (this.vz - ovz) * nz;
       if (vn >= 0) return;
-      const hit = -vn, e = THREE.MathUtils.lerp(0.3, 0.12, THREE.MathUtils.smoothstep(hit, 3, 16));
+      // no bounce at a push: leaning on a wall or a stopped car at walking pace rests against it instead of
+      // rebounding every tick (which buzzed the car in place and kept the speedometer reading)
+      const hit = -vn, e = THREE.MathUtils.lerp(0.3, 0.12, THREE.MathUtils.smoothstep(hit, 3, 16)) * THREE.MathUtils.smoothstep(hit, 0.6, 2.2);
       const m2 = other ? (TYPES[other.type]?.mass || 1) * (other.parked ? 1.6 : 1) : Infinity;
       const share = m2 === Infinity ? 1 : m2 / (m1 + m2);   // the part of the impulse this car takes
       const dv = (1 + e) * hit * share;

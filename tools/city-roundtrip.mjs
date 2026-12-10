@@ -33,7 +33,7 @@ try {
             return len?[p[0]+offset*(b[1]-a[1])/len,p[1]-offset*(b[0]-a[0])/len]:p;
           });
           if(results.length===0)pts.unshift([actor.x,actor.z]);
-          let bypass=null, reverseTicks=0, lastRecovery=-500;
+          let bypass=null, reverseTicks=0, lastRecovery=-500, sideTicks=0, stepSide=-1;
           let i=1, closest=Infinity, stuck=0, ticks=0, last=performance.now(), maxError=0;
           const intervals=[],calls=[];
           while(i<pts.length && stuck<2400 && ticks<600000){
@@ -85,7 +85,14 @@ try {
                 if(Math.abs(delta)>.1)keys.push(delta>0?'KeyD':'KeyA');
                 reverseTicks--;
               }
-            }else{g.camS.yaw=yaw;g.camS.uYaw=0;keys.push('KeyW')}
+            }else{
+              // on foot, a car that stopped across the path (or a stall) is walked round, as a player would:
+              // step to one side for a moment, then head for the route again (alternating sides)
+              if(stuck>90 && ticks-lastRecovery>200){sideTicks=80;lastRecovery=ticks;stepSide=-stepSide}
+              let walkYaw=yaw;
+              if(sideTicks>0){walkYaw=yaw+stepSide*Math.PI/2;sideTicks--}
+              g.camS.yaw=walkYaw;g.camS.uYaw=0;keys.push('KeyW')
+            }
             const draw=!fast || ticks%24===0;
             window.__step(1/60,keys,draw);
             ticks++;
