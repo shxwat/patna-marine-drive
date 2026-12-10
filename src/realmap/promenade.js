@@ -366,7 +366,7 @@ export function buildPromenade(scene, W, quality = {}, opts = {}) {
     const m = lightPool(new THREE.CanvasTexture(c), 0xffffff, 7, { polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4 });
     const spots = lamps.map((l) => ({ x: l.x + Math.cos(l.yaw) * 1.2, y: PY + 0.01, z: l.z - Math.sin(l.yaw) * 1.2, yaw: 0 }));
     const im = instanceRow(W, scene, g, m, spots, 420); im.renderOrder = 2; im.receiveShadow = false;
-    W.nightSet.push((n) => { m.opacity = n; im.material.visible = n > 0.03; }); waveMaterial(m);
+    W.nightSet.push((n) => { const k = Math.min(1, Math.max(0, (n - .55) / .45)); m.opacity = k * k; im.material.visible = k > 0.03; }); waveMaterial(m);   // pools read only once the sky has dimmed
   }
 
   installQueries(W, F, stairs, runAt);

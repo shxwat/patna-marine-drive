@@ -114,7 +114,7 @@ export async function buildRealWorld(scene, quality = {}, opts = {}) {
   // [rx-road] wetness is handled inside asphaltLook (roadPatina no longer applied to the Ganga Path)
   const streetMat = RX.streetLook({ low: !!quality.low });
   const ghatMat = pbrTop(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.85 }), A.tex.concrete, 2, { k: 0.5, nor: 0.5 });
-  const headMat = new THREE.MeshStandardMaterial({ color: 0x333333, emissive: 0xfff0dc, emissiveIntensity: 0 });
+  const headMat = new THREE.MeshStandardMaterial({ color: 0x333333, emissive: 0xffc68a, emissiveIntensity: 0 });   // warm-white LED heads
   onNight((n) => { headMat.emissiveIntensity = 0.2 + n * 15; }); waveMaterial(headMat);   // env-life: lamp-by-lamp switch-on
 
   // ---------- road ----------
@@ -326,12 +326,13 @@ export async function buildRealWorld(scene, quality = {}, opts = {}) {
   W.lampPos.push(...golambars.lampPos);
   { // warm light pools on the carriageways under each lamp head (additive decals, night only)
     const g = new THREE.PlaneGeometry(14, 40); g.rotateX(-Math.PI / 2);
-    const m = TX.lightPool(TX.glowTexture(), 0xffe6c8, 12, { polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4 });
+    const m = TX.lightPool(TX.glowTexture(), 0xffcb90, 13, { polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4 });
     const heads = lamps.flatMap((l) => (l.double ? [1, -1] : [1]).map((s) => [l.x + l.nx * 2.6 * s, l.deckY, l.z + l.nz * 2.6 * s, l.yaw]));
     const im = new THREE.InstancedMesh(g, m, heads.length), o = new THREE.Object3D();
     heads.forEach(([x, y, z, yaw], i) => { o.position.set(x, y + 0.06, z); o.rotation.set(0, yaw, 0); o.updateMatrix(); im.setMatrixAt(i, o.matrix); });
     im.frustumCulled = false; im.renderOrder = 2; add(im);
-    onNight((n) => { m.opacity = n * .9; im.visible = n > .03; });
+    // the lamps switch on around sunset, but their pools only read on the asphalt once the sky has dimmed
+    onNight((n) => { const k = Math.min(1, Math.max(0, (n - .55) / .45)); m.opacity = k * k * .9; im.visible = k > .03; });
     waveMaterial(m);
   }
   stats.lamps = lamps.length;

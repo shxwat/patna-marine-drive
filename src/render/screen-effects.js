@@ -211,11 +211,16 @@ export function screenEffects(renderer, compact, force, options = {}) {
       // golden hour: the low sun's amber over everything, more in the shadows' lift than in the highlights
       color *= mix(vec3(1.), vec3(1.065, 1., .91), warmth);
       color = AgXToneMapping(color);
-      // Mild display contrast, with a little desaturation in already vivid colours.
-      color = mix(color, color * color * (3. - 2. * color), .21 * grade);
+      // Film look on top of AgX (which alone is flat and desaturated, the "base" look): deeper mids and a
+      // toe that holds the blacks (punch), vibrance that lifts dull colours more than vivid ones, and a
+      // split tone, cool in the shadows and warm in the highlights, stronger in the golden hour.
+      color = pow(max(color, vec3(0.)), vec3(1. + .16 * grade)) * (1. + .07 * grade);
+      color = mix(color, color * color * (3. - 2. * color), .16 * grade);
       float luma = dot(color, vec3(.2126, .7152, .0722));
       float chroma = max(color.r, max(color.g, color.b)) - min(color.r, min(color.g, color.b));
-      color = max(vec3(0.), mix(vec3(luma), color, .96 - grade * .10 * smoothstep(.16, .60, chroma)));
+      color = max(vec3(0.), mix(vec3(luma), color, 1. + grade * (.26 - .20 * smoothstep(.12, .55, chroma))));
+      float shadowT = 1. - smoothstep(.0, .42, luma), highT = smoothstep(.40, .95, luma);
+      color = max(vec3(0.), color + grade * (vec3(-.010, .002, .016) * shadowT + vec3(.018, .007, -.012) * highT * (.6 + warmth)));
       color = mix(color * 12.92, 1.055 * pow(color, vec3(1. / 2.4)) - .055, step(vec3(.0031308), color));
       gl_FragColor = vec4(color, dot(color, vec3(.299, .587, .114)));
     }`, uniforms);

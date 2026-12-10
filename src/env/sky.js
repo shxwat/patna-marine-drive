@@ -149,11 +149,12 @@ export async function makeSky() {
         // Rich golden-amber horizon glow transitioning into deep twilight indigo overhead
         vec3 duskTex = texture2D(duskSky, uv).rgb;
         vec3 duskZenith = vec3(.045, .075, .20);
-        vec3 duskMid = vec3(.28, .18, .32);
+        vec3 duskMid = vec3(.22, .17, .37);   // violet-blue above the glow
         vec3 duskHorizon = mix(vec3(.62, .34, .22), vec3(1.12, .52, .16), pow(mu, 2.2));
         vec3 physDusk = mix(mix(duskMid, duskZenith, smoothstep(.14, .72, zen)), duskHorizon, pow(1. - zen, 2.8));
         physDusk += vec3(1.15, .58, .18) * pow(mu, 10.) * .55 * (1. - zen * .6);
-        vec3 dusk = mix(duskTex, physDusk, .58);
+        // the baked dome supplies the horizon glow; higher up the clear twilight sky deepens to violet-blue
+        vec3 dusk = mix(duskTex, physDusk, mix(.58, .9, smoothstep(.12, .55, zen)));
         vec3 light;
         if (uGold > .999) light = dusk;
         else if (uGold < .001) light = day;
@@ -170,6 +171,34 @@ export async function makeSky() {
           vec3 nightBase = mix(vec3(.010, .016, .034), vec3(.004, .008, .018), smoothstep(.0, .6, zen));
           dark = max(nightBase, dark * mix(1., .55, uCloud) * uStars);
           light = mix(dark, light, uDay);
+        }
+        // Golden hour and dusk clouds. The fair-weather cumulus layer of the day branch hands over to the
+        // same layer lit by the low sun, and a high cirrus / altocumulus veil streaked along the wind catches
+        // the colour first and keeps it longest: gold and orange toward the sun, rose and mauve away from it,
+        // fading to slate after the sun has gone.
+        if (ray.y > .004 && uDay > .001 && uGold > .001) {
+          vec3 sunDirN = normalize(uSun);
+          float toward = pow(max(0., dot(normalize(vec3(ray.x, ray.y * .3, ray.z)), normalize(vec3(sunDirN.x, 0., sunDirN.z) + vec3(1e-4, 0., 0.)))), 3.);
+          float lowSun = smoothstep(-.09, .02, sunDirN.y);                 // still catching light from below the horizon
+          vec3 sunTint = mix(vec3(1.0, .52, .34), uCloudSun * vec3(1.15, .86, .70), .55);
+          vec3 lit = mix(vec3(.86, .42, .50), vec3(1.25, .66, .32), toward) * mix(sunTint, vec3(1.), .25);
+          lit *= (.55 + 1.35 * toward) * lowSun;
+          vec3 shade = light * vec3(.62, .58, .72) + vec3(.035, .03, .05);    // underside: the twilight sky, darker and violet
+          // cumulus, lit from the side by the low sun
+          vec2 cp = ray.xz / (ray.y + .11) * .82 + uCloudDrift;
+          float edge = mix(.63, .36, uCloud);
+          float dens = cFbm(cp) + (cFbm(cp * 3.3 + 5.) - .5) * .34;
+          float cum = smoothstep(edge, edge + .2, dens) * smoothstep(.004, .06, ray.y);
+          float thick = smoothstep(edge + .05, edge + .42, dens);
+          vec3 cumCol = mix(lit * 1.05, shade, thick * .78);
+          // high cirrus: long thin streaks
+          vec2 hp = ray.xz / (ray.y + .045) * .26 + uCloudDrift * .55;
+          float ci = cFbm(vec2(hp.x * .45 + hp.y * .80, (hp.y * 2.7 - hp.x * .35)) + 3.1) * .75 + cFbm(hp * 2.2 + 9.4) * .35;
+          float cir = smoothstep(.50, .80, ci) * smoothstep(.02, .14, ray.y) * mix(.75, 1., uCloud) * (1. - uStorm);
+          vec3 cirCol = mix(lit * 1.2, shade * 1.1 + lit * .25, .25);
+          vec3 withClouds = mix(light, cirCol, cir * .72);
+          withClouds = mix(withClouds, cumCol, cum * .95);
+          light = mix(light, withClouds, uGold * mix(.55, 1., uDay));
         }
         // Indo-Gangetic dust: a thick, warm-grey haze band over the plain (same model as the fog).
         float low = exp(-max(0.,ray.y)*uHazeFall);
@@ -244,6 +273,8 @@ export async function makeSky() {
           float cover = mix(smoothstep(.2, .55, deckDens + scud * .3), 1., smoothstep(.6, 1., uDeck));
           light = mix(light, deckCol, cover * smoothstep(0., .35, uDeck));
         }
+        // clear nights: the city's light dome, an orange glow low over the rooftops
+        light += uCityGlow * exp(-max(ray.y, 0.) * 6.5) * (1. - uDay) * .9 * (1. - smoothstep(.3, .8, uDeck));
         if (uFlash > 0.) {
           // lightning lights the cloud deck from inside: brightest toward the strike, shaped by the
           // deck (thick cloud) or, without one, the cloud forms of the dusk dome (whiter texels = cloud)

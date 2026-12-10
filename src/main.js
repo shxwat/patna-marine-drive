@@ -175,7 +175,7 @@ if (!REAL) buildDiara(scene, world);
 // real lights borrowed from the nearest street lamps (fixed count, so no shader recompiles)
 const LAMP_N = quality.ultra ? 5 : quality.low ? 1 : quality.high ? 3 : 2, lampLights = [];
 // rx-light: ~3000 K street LED, warm but not sodium-orange
-for (let i = 0; i < LAMP_N; i++) { const l = new THREE.PointLight(0xffd6a8, 0, 34, 1.4); scene.add(l); lampLights.push(l); }
+for (let i = 0; i < LAMP_N; i++) { const l = new THREE.PointLight(0xffc183, 0, 34, 1.4); scene.add(l); lampLights.push(l); }
 // Each light keeps its lamp for as long as that lamp is among the nearest, and fades out before it is
 // handed to another lamp, so pools of light never jump from one pole to the next.
 const lampSlots = lampLights.map(() => ({ lamp: null, gain: 0 })), nearLamps = [], nearLampD = [];
@@ -344,7 +344,8 @@ function applyNight() {
     skyU.uCloudDrift.value.x -= Math.cos(to) * speed; skyU.uCloudDrift.value.y -= Math.sin(to) * speed;
   }
   const moonUp = smoothstep(-1 * DEG, 8 * DEG, moonAlt);
-  skyU.uStars.value = (1 - .45 * ENV.moon.illumination * moonUp) * (1 - .45 * ENV.haze);
+  // a city sky: Patna's lights wash out all but the brighter stars
+  skyU.uStars.value = (1 - .45 * ENV.moon.illumination * moonUp) * (1 - .45 * ENV.haze) * (1 - .62 * ENV.lightsOn);
   if (flash > 0 && lastFlash === 0) { // each strike lights a different part of the cloud deck
     const a = Math.random() * Math.PI * 2; flashDir.set(Math.cos(a), .25 + Math.random() * .35, Math.sin(a)).normalize();
     skyU.uFlashDir.value.copy(flashDir);
@@ -396,7 +397,7 @@ function applyNight() {
   // fog density from the visibility (Koschmieder: ~2% contrast at the visibility distance)
   scene.fog.density = aerialDensity(ENV.visibility, ENV.haze, g, n, storm, winter, DAY.fog / .00048);
   skyU.uHaze.value.copy(scene.fog.color);
-  skyU.uHazeAmount.value = THREE.MathUtils.lerp(DAY.haze*(.75+.5*ENV.haze)*(1-n*.6), .97, winter); skyU.uHazeFall.value = 7.5 - winter*6.3;
+  skyU.uHazeAmount.value = THREE.MathUtils.lerp(DAY.haze*(.75+.5*ENV.haze)*(1-n*.6), .97, winter); skyU.uHazeFall.value = 7.5 + g*4.5*(1-winter) - winter*6.3;   // the golden-hour dust sits low: colour above it
   // IBL crossfade, quantised so the 384x512 blend only re-renders when the mix visibly changes
   const qn = Math.round(n * 128) / 128, qg = Math.round(g * 128) / 128;
   if (qn !== lightingNight || qg !== lightingGold) {

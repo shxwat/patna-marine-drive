@@ -19,7 +19,7 @@ export const PATNA_LIGHTING = Object.freeze({
 
 export function aerialDensity(visibility, haze, gold, night, storm, fog, scale) {
   const measured = Math.min(.02, 2.26 / Math.max(50, visibility));
-  return (Math.max(.000105, measured * (.68 + .32 * haze)) + gold * .00019
+  return (Math.max(.000105, measured * (.68 + .32 * haze)) + gold * .00011
     + night * .00086 + storm * .0021 + fog * .0012) * scale;
 }
 
@@ -355,7 +355,7 @@ export function createEnvCore(opts = {}) {
     ENV.traction = 1 - .3 * smooth(.05, .6, ENV.wetness) - .12 * ENV.puddles;
 
     // 5. living city
-    const darkness = 1 - smooth(-3 * DEG, 5 * DEG, sun.altitude);
+    const darkness = 1 - smooth(-3 * DEG, 8 * DEG, sun.altitude);   // Patna's street lights come on by timer around sunset, not at full dark
     ENV.lightsOn = damp(ENV.lightsOn, clamp01(Math.max(darkness, ENV.storm * .8, ENV.fog * .7, smooth(.75, 1, ENV.cloud) * ENV.rain * .6)), 1.5 * snap, dt);
     const hr = p.hour, weatherDamp = 1 - .75 * smooth(.05, .6, ENV.rain) - .4 * ENV.storm;
     const heat = 1 - .45 * smooth(36, 43, ENV.temp) * smooth(10, 13, hr) * (1 - smooth(16, 18, hr));
