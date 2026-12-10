@@ -10,6 +10,8 @@ const POSES = {
   talk: 8, talkI: 8, sitG: 4, sitL: 6, sitC: 1, sitI: 4, sitT: 4,
   fold: 1, phone: 5, phoneI: 5, pace: 1, rail: 1, railC: 1, eat: 4, crouch: 1,
 };
+// Keep the review adults' conversation cues when they switch to GPU instancing.
+const ADULT_POSES = { ...POSES, agree: 5, yes: 5, no: 5, headShake: 5, pace: 7 };
 
 function boneMaterial(source, rows) {
   const material = source.clone();
@@ -69,7 +71,7 @@ export class FarCrowd {
     set.keys = {};
     set.parts = [];
     const rigs = set.rigs = [];
-    for (const [key, n] of Object.entries(POSES)) {
+    for (const [key, n] of Object.entries(tpl.adults ? ADULT_POSES : POSES)) {
       const clip = tpl.clips[key];
       if (!clip) continue;
       set.keys[key] = { start: set.frames.length, n, duration: clip.duration, offset: tpl.gaits[key]?.offset || 0 };

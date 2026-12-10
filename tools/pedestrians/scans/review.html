@@ -18,6 +18,11 @@
   </select></label>
   <label>Distance <select id="distance"><option>1</option><option selected>3</option><option>5</option><option>10</option></select> m</label>
   <label>Light <select id="light"><option value="day">Daylight</option><option value="sunset">Sunset</option><option value="night">Night</option></select></label>
+  <label id="adult-actions" hidden>Action <select id="action">
+    <option value="idle">Idle</option><option value="walk" selected>Walk</option><option value="jog">Jog</option>
+    <option value="talk">Talk</option><option value="phone">Use phone</option>
+    <option value="sitG">Sit on ground</option><option value="serve">Serve a cup</option>
+  </select></label>
   <button id="walk" type="button">Review walk</button>
   <output id="status" role="status">Loading Collectorate promenade…</output>
 </nav>
@@ -27,7 +32,7 @@
   const frame = document.querySelector('iframe');
   const actor = document.querySelector('#actor'), distance = document.querySelector('#distance');
   const light = document.querySelector('#light'), walk = document.querySelector('#walk');
-  const status = document.querySelector('#status');
+  const action = document.querySelector('#action'), status = document.querySelector('#status');
   const adults = new URLSearchParams(location.search).get('npc') === 'adults';
   const labels = ['Office clerk', 'Older vendor', 'Saree shopper', 'Shop worker', 'Traffic officer'];
   if (adults) {
@@ -35,6 +40,7 @@
     document.querySelector('nav').setAttribute('aria-label', 'Patna adult pedestrian review');
     actor.labels[0].firstChild.textContent = 'Person ';
     frame.title = 'Patna adult pedestrians in the simulator';
+    document.querySelector('#adult-actions').hidden = false;
     Array.from(actor.options).forEach((option, i) => { option.textContent = labels[i]; });
   }
   function makeSubjects() {
@@ -43,7 +49,31 @@
     if (names.length !== labels.length) throw new Error('The five adult review assets did not load.');
     return setupPedestrianReview(game, names);
   }
-  let game, subjects, ready, playing = false, last, walkTime;
+  let game, subjects, ready, playing = false, last, startedAt;
+  const playLabel = adults ? 'Play action' : 'Review walk';
+  function resetPose() {
+    playing = false;
+    walk.textContent = playLabel;
+    subjects = makeSubjects();
+    update();
+  }
+
+  function playAction() {
+    const selected = subjects[Number(actor.value)];
+    const kind = adults ? action.value : 'walk';
+    if (kind === 'walk' || kind === 'jog') {
+      stageSubjects(game, subjects);
+      startWalk(game, subjects);
+      if (kind === 'jog') for (const person of subjects) person.v = 3.05;
+    } else {
+      stageSubjects(game, [selected]);
+      selected.act = kind;
+      selected.mode = kind === 'sitG' ? 'sit' : 'stand';
+    }
+    playing = true;
+    walk.textContent = 'Return to portrait';
+    last = startedAt = performance.now();
+  }
   function update(dt = 1 / 60) {
     const person = subjects[Number(actor.value)];
     if (!playing) stageSubjects(game, [person]);
@@ -54,12 +84,8 @@
     if (ready && playing && now - last >= 15) {
       update(Math.min(.035, (now - last) / 1000));
       last = now;
-      if (now - walkTime > 6500) {
-        playing = false;
-        walk.textContent = 'Review walk';
-        subjects = makeSubjects();
-        update();
-      }
+      const duration = adults && action.value === 'jog' ? 3900 : 6500;
+      if (now - startedAt > duration) resetPose();
     }
     requestAnimationFrame(loop);
   }
@@ -67,7 +93,7 @@
     ready = false;
     playing = false;
     walk.disabled = true;
-    walk.textContent = 'Review walk';
+    walk.textContent = playLabel;
     status.textContent = 'Loading Collectorate promenade…';
     const mode = adults ? 'adults' : 'scans';
     frame.src = '../../../index.html?capture&live=0&q=high&warm=0&npc=' + mode + '&time=' + light.value;
@@ -88,20 +114,16 @@
       } catch (err) { status.textContent = err.message; }
     }, 180);
   });
-  for (const control of [actor, distance]) control.addEventListener('change', () => { if (ready) update(); });
+  for (const control of [actor, action]) control.addEventListener('change', () => {
+    if (!ready) return;
+    if (adults && playing) resetPose();
+    else update();
+  });
+  distance.addEventListener('change', () => { if (ready) update(); });
   light.addEventListener('change', open);
   walk.addEventListener('click', () => {
-    if (playing) {
-      playing = false;
-      subjects = makeSubjects();
-      update();
-    } else {
-      stageSubjects(game, subjects);
-      startWalk(game, subjects);
-      playing = true;
-      last = walkTime = performance.now();
-    }
-    walk.textContent = playing ? 'Return to portrait' : 'Review walk';
+    if (playing) resetPose();
+    else playAction();
   });
   open();
   requestAnimationFrame(loop);
