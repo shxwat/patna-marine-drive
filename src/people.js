@@ -4,6 +4,8 @@ import { A } from './assets.js';
 
 import { getBones, reach } from './rig.js';
 import { GroundReaction } from './reaction.js';
+import { gaitName } from './pedestrians/gait.js';
+import { applyWardrobe, poseFace } from './pedestrians/cast.js';
 import { FarCrowd } from './people-far.js';
 
 const Y = new THREE.Vector3(0, 1, 0);
@@ -15,6 +17,8 @@ const current = new THREE.Vector3(), target = new THREE.Vector3(), pole = new TH
 const q = new THREE.Quaternion(), pq = new THREE.Quaternion();
 const wristGoal = new THREE.Vector3(), fingers = new THREE.Vector3(), palm = new THREE.Vector3();
 const upper = new THREE.Vector3(), lower = new THREE.Vector3();
+const phoneAxis = new THREE.Vector3(), phoneSide = new THREE.Vector3(), phoneNormal = new THREE.Vector3();
+const phoneFrame = new THREE.Matrix4();
 const soleV = new THREE.Vector3(), want3 = new THREE.Vector3();
 const rootQ = new THREE.Quaternion(), rel = new THREE.Quaternion(), dev = new THREE.Quaternion(), dq = new THREE.Quaternion(), q2 = new THREE.Quaternion(), Zaxis = new THREE.Vector3(0, 0, 1);
 const want = new THREE.Vector3(), fwdV = new THREE.Vector3(), leftV = new THREE.Vector3();
@@ -24,10 +28,7 @@ export const PUNCH_LENGTH = 0.49;
 
 // Clip choice by speed. The sprint clip's own pace is ~5.2 m/s and the run's ~2.8 m/s: the switch sits between
 // the two (geometric mean), so neither plays at a cadence far from its own (a sprint at 3.6 m/s hung in the air).
-export function gaitFor(tpl, speed, gait = 'walk') {
-  if (speed > 3.85 && tpl.gaits.sprint) return 'sprint';
-  return speed > 2.55 && tpl.clips.run ? 'run' : tpl.gaits[gait] ? gait : 'walk';
-}
+export const gaitFor = gaitName;
 
 export function advanceGait(p, tpl, distance, speed, gait, scale = 1) {
   const name = gaitFor(tpl, speed, gait);
@@ -42,7 +43,8 @@ function soleOf(tpl) {
   if (soleCache.has(tpl)) return soleCache.get(tpl);
   let result = null;
   const mesh = []; tpl.root.traverse((o) => { if (o.isSkinnedMesh) mesh.push(o); });
-  const body = mesh.sort((a, b) => b.geometry.attributes.position.count - a.geometry.attributes.position.count)[0];
+  const body = mesh.find(o => o.material.name === 'NPC_Shoes')
+    || mesh.sort((a, b) => b.geometry.attributes.position.count - a.geometry.attributes.position.count)[0];
   if (body) {
     const name = (b) => b.name.replace(/^mixamorig\d*:?/, '').replace(/_\d+$/, '');
     const bones = body.skeleton.bones, pos = body.geometry.attributes.position;
@@ -90,6 +92,9 @@ export class Avatar {
     this.root = SkeletonUtils.clone(tpl.root);
     this.meshes = []; this.root.traverse((o) => { if (o.isMesh) this.meshes.push(o); });
     shareSkeleton(this.meshes);
+    this.wardrobe = this.meshes.find((mesh) => mesh.material.name === 'NPC_Wardrobe');
+    this.wardrobeBase = this.wardrobe?.material;
+    this.face = this.meshes.find((mesh) => mesh.morphTargetDictionary?.Blink !== undefined);
     this.mixer = new THREE.AnimationMixer(this.root);
     this.act = {};
     this.act.idle = this.mixer.clipAction(tpl.clips.idle).play();
@@ -294,6 +299,12 @@ export class Avatar {
   streetAction(kind, time) {
     const hand = this.bones.RightHand;
     if (!hand) return;
+    if (this.tpl.pedestrian && (kind === 'phone' || kind === 'phoneI' || kind === 'pace')) {
+      if (this.heldProp) this.heldProp.visible = false;
+      this.holdPhone();
+      return;
+    }
+    if (this.callPhone) this.callPhone.visible = false;
     const selfie = kind === 'selfie', serving = kind === 'serve';
     if (this.heldProp) this.heldProp.visible = selfie || serving;
     if (!selfie && !serving) return;
@@ -313,6 +324,25 @@ export class Avatar {
     target.multiplyScalar(this.root.scale.x).applyAxisAngle(Y,this.root.rotation.y).add(current);
     pole.set(-.42,-.91,-.11).applyAxisAngle(Y,this.root.rotation.y);
     reach(arm,hinge,hand,target,pole);
+  }
+
+  holdPhone() {
+    const b = this.bones;
+    const side = b.LeftHand.getWorldPosition(current).y > b.RightHand.getWorldPosition(target).y ? 'Left' : 'Right';
+    const hand = b[side + 'Hand'], middle = b[side + 'HandMiddle1'];
+    const index = b[side + 'HandIndex1'], pinky = b[side + 'HandPinky1'];
+    if (!middle || !index || !pinky) return;
+    const phone = this.callPhone ||= new THREE.Mesh(phoneGeo, phoneMat);
+    if (phone.parent !== hand) hand.add(phone);
+    hand.worldToLocal(middle.getWorldPosition(phone.position));
+    phoneAxis.copy(phone.position).normalize();
+    hand.worldToLocal(index.getWorldPosition(phoneSide));
+    phoneSide.sub(hand.worldToLocal(pinky.getWorldPosition(phoneNormal)));
+    phoneSide.addScaledVector(phoneAxis, -phoneAxis.dot(phoneSide)).normalize();
+    phoneNormal.crossVectors(phoneSide, phoneAxis).normalize();
+    phone.position.multiplyScalar(.7).addScaledVector(phoneNormal, side === 'Left' ? -.014 : .014);
+    phone.quaternion.setFromRotationMatrix(phoneFrame.makeBasis(phoneSide, phoneAxis, phoneNormal));
+    phone.visible = true;
   }
 
   // Bottom of a shoe now: the lowest of the sole points (rest-pose soles, in their foot/toe bone frames).
@@ -519,6 +549,7 @@ export class Avatar {
     const { groundAt, fighting = false, flinch = 0, lockFeet = true, idle = 'idle', tempo = 1 } = motion;
     this.gt = (this.gt || 0) + dt; this.tempo = tempo;
     if (motion.down && this.tpl.clips[motion.down[0]]) {
+      if (this.callPhone) this.callPhone.visible = false;
       this.downPose(motion.down[0], motion.down[1], dt);
       if (motion.reaction) (this.reaction ||= new GroundReaction()).apply(this,dt,motion.groundAt,motion.reaction);
       return;
@@ -558,6 +589,7 @@ export class Avatar {
     }
     if (this.hipSet) { this.bones.Hips.position.copy(this.hipFrom); this.hipSet = false; }
     this.mixer.update(dt);
+    poseFace(this, motion, speed, act);
     if (motion.steady) this.steady(motion.steady * THREE.MathUtils.smoothstep(speed, 0.1, 0.7) * (1 - THREE.MathUtils.smoothstep(speed, 1.9, 2.5)) * (1 - this.fw), dt);
     if (motion.balance) {
       const { lean = 0, turn = 0 } = motion.balance;
@@ -625,11 +657,12 @@ export class AvatarPool {
   constructor(scene, capacity = 90, { far = false } = {}) {
     this.scene = scene;
     this.capacity = capacity;
-    this.free = A.people.map(() => []);
+    this.templates = [...A.people, ...(A.pedestrians || [])];
+    this.free = this.templates.map(() => []);
     this.active = new Set();
     this.count = 0;
     this.nearPose = 18; this.midPose = 34;   // m: posed every frame / every 2nd frame / every 4th beyond
-    this.far = far && A.people.length ? new FarCrowd(scene, A.people, capacity) : null;
+    this.far = far && this.templates.length ? new FarCrowd(scene, this.templates, capacity) : null;
     this.farPose = 36; this.farPeople = new Set();
     this.lod = { tick: 0, slots: 0, m: new THREE.Matrix4(), frustum: new THREE.Frustum(), s: new THREE.Vector3(), sphere: new THREE.Sphere() };
     this._candidates = []; this._candPool = []; this._selected = new Set(); this._farSet = new Set();
@@ -677,7 +710,7 @@ export class AvatarPool {
       if (far.queue.length) far.bake(1.5);
       far.begin();
       for (const p of selected) {
-        if (p.pin || !far.ready(p.tpl) || p.flinch || p.fall || p.body || p.doPunch || p.mode === 'fight' || p.umbO > 0.02 || p.coverO > 0.02 || (p.av && (p.av.pt || p.av.fw > 0.01))) continue;
+        if (p.pin || p.flinch || p.fall || p.body || p.doPunch || p.mode === 'fight' || p.umbO > 0.02 || p.coverO > 0.02 || (p.av && (p.av.pt || p.av.fw > 0.01))) continue;
         const r = p.vat ? this.farPose - 3 : this.farPose;
         if ((p.x - fx) ** 2 + (p.z - fz) ** 2 > r * r && far.add(p, dt)) farSet.add(p);
       }
@@ -691,14 +724,15 @@ export class AvatarPool {
       if (selected.has(p) && !farSet.has(p)) continue;
       p.av.root.visible = false;
       p.av.root.removeFromParent();
-      this.free[p.tpl].push(p.av); p.av = null;
+      this.free[p.visualTpl ?? p.tpl].push(p.av); p.av = null;
       this.active.delete(p);
     }
     this._groundAt = groundAt;
     for (const p of selected) {
       if (farSet.has(p)) continue;
       if (!p.av) {
-        let a = this.free[p.tpl].pop();
+        const id = p.visualTpl ?? p.tpl;
+        let a = this.free[id].pop();
         if (!a) {
           if (this.count >= this.capacity) {
             const old = this.free.find((list) => list.length)?.pop();
@@ -707,10 +741,13 @@ export class AvatarPool {
               this.count--;
             }
           }
-          a = new Avatar(A.people[p.tpl]); a.root.userData.noReflect = true; this.count++;
+          a = new Avatar(this.templates[id]); a.root.userData.noReflect = true; this.count++;
         }
         this.scene.add(a.root);
         p.av = a; a.root.visible = true; this.active.add(p);
+        applyWardrobe(a, p.palette);
+        a.gt = p.vt || 0;
+        if (a.face) a.face.morphTargetInfluences.fill(0);
         a.pt = 0; a.strike = null; a.hy = 0; a.cur = null; a.fw = 0;
         for (const f of a.feet) { f.weight = 0; f.planted = false; }
       }
@@ -748,7 +785,9 @@ export class AvatarPool {
       a.move(f > 0 ? 0 : p.animSpeed || 0, poseTime, f > 0 ? 'idle' : p.act || 'idle', p.gait, p.head, {
         phase: p.phase ?? p.ph, groundAt: levelAware ? this._boundGround : groundAt,
         lockFeet: d2 < 22 ** 2 && !down, onStep: d2 < 12 ** 2 && !down ? this.onStep : undefined, fighting: p.mode === 'fight', flinch: p.flinch, down,
-        idle: p.idle, tempo: p.tempo, heavy: p.heavy,
+        idle: p.idle, tempo: p.tempo, heavy: p.heavy, facePhase: p.ph,
+        standing: p.mode === 'stand' && /^(idle|idle2|talk|talkI|phoneI|phone|fold|agree|yes|no|headShake)$/.test(p.act || 'idle'),
+        alignFeet: Boolean(a.tpl.pedestrian) && d2 < 12 ** 2,
         reaction: f > 0 && d2 < 22 ** 2 ? {time:p.mode === 'getup' ? p.upT : p.downT, recovering:p.mode === 'getup',vx:p.kx,vz:p.kz} : null,
       });
       if (!down && !f && (p.umbO > 0.02 || p.coverO > 0.02)) weatherArms(a, p);

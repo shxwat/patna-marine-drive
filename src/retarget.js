@@ -6,6 +6,22 @@ import * as THREE from 'three';
 // then converts back to local rotations parent-first. Returns an in-place clip (root motion dropped).
 const qa = new THREE.Quaternion(), qb = new THREE.Quaternion(), qc = new THREE.Quaternion(), qd = new THREE.Quaternion();
 const va = new THREE.Vector3(), vb = new THREE.Vector3(), vc = new THREE.Vector3();
+const palmX = new THREE.Vector3(), palmY = new THREE.Vector3(), palmZ = new THREE.Vector3();
+const palmOrigin = new THREE.Vector3(), palmSide = new THREE.Vector3(), palmMatrix = new THREE.Matrix4();
+
+function palmBones(bones, side) {
+  const result = ['', 'Middle1', 'Index1', 'Pinky1'].map(part => bones.get(side + 'Hand' + part));
+  return result.every(Boolean) ? result : null;
+}
+
+function palmBasis([wrist, middle, index, pinky], result) {
+  wrist.getWorldPosition(palmOrigin);
+  middle.getWorldPosition(palmY).sub(palmOrigin).normalize();
+  palmX.subVectors(index.getWorldPosition(palmX), pinky.getWorldPosition(palmSide));
+  palmX.addScaledVector(palmY, -palmY.dot(palmX)).normalize();
+  palmZ.crossVectors(palmX, palmY).normalize();
+  return result.setFromRotationMatrix(palmMatrix.makeBasis(palmX, palmY, palmZ));
+}
 const LIMB = {};
 for (const S of ['Left', 'Right']) Object.assign(LIMB, { [S + 'UpLeg']: S + 'Leg', [S + 'Leg']: S + 'Foot', [S + 'Foot']: S + 'ToeBase', [S + 'Arm']: S + 'ForeArm', [S + 'ForeArm']: S + 'Hand' });
 const baseName = (n) => n.replace(/^mixamorig\d*:?/, '').replace(/_\d+$/, '');
@@ -21,7 +37,7 @@ const srcName = (n) => {
 };
 
 // restClip: a clip whose first frame is the source's T-pose (when the bind pose is not a T-pose)
-export function retargetClip(targetRoot, srcRoot, clip, fps = 30, { keepRoot = false, restClip = null, hips = true } = {}) {
+export function retargetClip(targetRoot, srcRoot, clip, fps = 30, { keepRoot = false, restClip = null, hips = true, anatomicalHands = false } = {}) {
   const tBones = [], sBones = new Map();
   targetRoot.traverse((o) => { if (o.isBone) tBones.push(o); });
   srcRoot.traverse((o) => { if (!o.isMesh && !sBones.has(srcName(o.name))) sBones.set(srcName(o.name), o); });
@@ -32,6 +48,16 @@ export function retargetClip(targetRoot, srcRoot, clip, fps = 30, { keepRoot = f
   const tRest = new Map(), sRestInv = new Map(), tRestLocal = new Map();
   for (const b of tBones) { tRest.set(b, b.getWorldQuaternion(new THREE.Quaternion())); tRestLocal.set(b, b.quaternion.clone()); }
   for (const [k, b] of sBones) sRestInv.set(k, b.getWorldQuaternion(new THREE.Quaternion()).invert());
+  const palms = [];
+  if (anatomicalHands) {
+    const byName = new Map(tBones.map(b => [baseName(b.name), b]));
+    for (const side of ['Left', 'Right']) {
+      const source = palmBones(sBones, side), dest = palmBones(byName, side);
+      if (!source || !dest) continue;
+      const localBasisInverse = palmBasis(dest, new THREE.Quaternion()).invert().multiply(tRest.get(dest[0]));
+      palms.push({ side, source, localBasisInverse, orientation: new THREE.Quaternion(), correction: new THREE.Quaternion() });
+    }
+  }
   // hips translation (bob + sway, no forward drift), scaled by leg length
   const tHips = tBones.find((b) => baseName(b.name) === 'Hips'), sHips = sBones.get('Hips');
   const v0 = new THREE.Vector3(), sRest = sHips.getWorldPosition(new THREE.Vector3()), tRestW = tHips.getWorldPosition(new THREE.Vector3());
@@ -52,6 +78,7 @@ export function retargetClip(targetRoot, srcRoot, clip, fps = 30, { keepRoot = f
     sHips.getWorldPosition(v0).sub(sRest).multiplyScalar(ratio); if (!keepRoot) v0.z = 0;
     v0.add(tRestW).applyMatrix4(pInv); hpos.set([v0.x, v0.y, v0.z], i * 3);
     const world = new Map();
+    for (const palm of palms) palmBasis(palm.source, palm.orientation).multiply(palm.localBasisInverse);
     for (const b of tBones) {
       const sb = sBones.get(baseName(b.name));
       const parentW = world.get(b.parent) || b.parent.getWorldQuaternion(qa).clone();
@@ -68,6 +95,13 @@ export function retargetClip(targetRoot, srcRoot, clip, fps = 30, { keepRoot = f
         const ds = sc.getWorldPosition(va).sub(sb.getWorldPosition(vb)).normalize();
         const dt = vc.copy(tc.position).applyQuaternion(w).normalize();
         w.premultiply(qd.setFromUnitVectors(dt, ds));
+      }
+      if (palms.length && nm.includes('Hand')) {
+        const palm = palms.find(hand => nm.startsWith(hand.side + 'Hand'));
+        if (palm && nm === palm.side + 'Hand') {
+          palm.correction.copy(w).invert().premultiply(palm.orientation);
+          w.copy(palm.orientation);
+        } else if (palm) w.premultiply(palm.correction);
       }
       world.set(b, w);
       qc.copy(parentW).invert().multiply(w);

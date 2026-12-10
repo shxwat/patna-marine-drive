@@ -10,6 +10,7 @@ import * as THREE from 'three';
 import { A, VARIANTS, tyreMat } from '../assets.js';
 import { rng, merge } from '../geo.js';
 import * as TX from '../tex.js';
+import { SidewalkCrowd } from '../pedestrians/sidewalks.js';
 import { Crowd } from '../crowd.js';
 import { LifeFX } from '../fx.js';
 import { installThelas } from '../patna.js';
@@ -297,6 +298,7 @@ export class RealCrowdLayout {
     this.active = new Map();
     this.R = rng(31337); this.t = 0; this.fi = -1; this._f = {}; this._a = {};
     this.shelters = this.findShelters();
+    this.cityWalkers = new SidewalkCrowd(W);
   }
   // env-life: places to wait out the rain / the midday sun, each tied to the crowd area it serves (clamp()):
   // under the thela canopies, and anywhere a deck passes overhead (the viaduct, the JP Setu / Atal Path
@@ -332,6 +334,7 @@ export class RealCrowdLayout {
     this.cool = (this.cool || 0) - Math.max(0, dt);
     if (this.cool > 0) return;
     this.cool = 0.25;
+    this.cityWalkers.stream(crowd, focus);
     const f = this.F.near(focus.x, focus.z, this.fi, this._f); this.fi = f.i;
     const far = f.i < 0 || Math.abs(f.u) > 700;
     // env-life: at the evening peak the people budget is spent close by (a packed chowpati), not spread thin
@@ -536,6 +539,7 @@ export class RealCrowdLayout {
   // ---------- zones ----------
   areaOf(p) { const q = p.zone === 'follow' && p.lead ? p.lead : p; return q; }
   clamp(p) {
+    if (p.sidewalk) { this.cityWalkers.constrain(p); return; }
     if (p.mode === 'sit' || p.zone === 'road') return;
     const q = this.areaOf(p), F = this.F, f = F.near(p.x, p.z, p.fi, this._f);
     if (f.i < 0) return;
@@ -577,7 +581,7 @@ export class RealCrowdLayout {
     p.look = this.riverYaw(f.s);
     if (p.ar === 'prom') { const a = this.F.at(f.s, RAIL_STAND + 0.12, this._a); p.x = a.x; p.z = a.z; }
   }
-  standY(p) { return this.W.heightAt(p.x, p.z, p.y); }
+  standY(p) { return (this.W.walkAt || this.W.heightAt)(p.x, p.z, p.y); }
 
   // promenade walk from s to s2 in 20 m legs at lane u (keeps the path on the curve)
   promPath(s, s2, u) {
@@ -586,6 +590,10 @@ export class RealCrowdLayout {
     return out;
   }
   decide(p, { go, stand }) {
+    if (p.sidewalk) {
+      this.cityWalkers.decide(p, { go, stand }, this.R);
+      return true;
+    }
     const F = this.F, rr = (a, b) => this.rr(a, b), R = () => this.R();
     const f = F.near(p.x, p.z, p.fi, {}); if (f.i < 0) return false;
     p.fi = f.i;

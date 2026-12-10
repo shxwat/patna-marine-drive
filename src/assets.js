@@ -3,6 +3,7 @@ import { isIOS } from './settings.js';
 import { DRACOLoader } from '../lib/addons/DRACOLoader.js';
 import { GLTFLoader } from '../lib/addons/GLTFLoader.js';
 import { mergeGeometries } from '../lib/addons/BufferGeometryUtils.js';
+import { loadPedestrianCast } from './pedestrians/cast.js';
 import { fallbackMotion, getBones, reach } from './rig.js';
 import * as SkeletonUtils from '../lib/addons/SkeletonUtils.js';
 import { waterNormal } from './tex.js';
@@ -368,8 +369,8 @@ async function loadVehicles(quality, requested) {
 }
 
 // ---------- people ----------
-async function loadMotion() {
-  const response = await fetch(ROOT + 'assets/anims/crowd-motion.bin.gz');
+async function loadMotion(url = ROOT + 'assets/anims/crowd-motion.bin.gz') {
+  const response = await fetch(url);
   if (!response.ok) throw new Error('Could not load crowd animations');
   const data = await new Response(response.body.pipeThrough(new DecompressionStream('gzip'))).arrayBuffer();
   const headerLength = new DataView(data).getUint32(0, true);
@@ -412,13 +413,19 @@ async function loadMotion() {
 }
 
 async function loadPeople() {
-  const [motion, list, tex] = await Promise.all([
+  const cast = new URLSearchParams(location.search).get('npc') === 'legacy' ? [] :
+    loadPedestrianCast(ROOT, loader, loadMotion).catch(error => {
+      console.warn('[pedestrians] using the bundled base cast', error.message);
+      return [];
+    });
+  const [motion, list, tex, pedestrians] = await Promise.all([
     loadMotion().catch(() => loadMotion()).catch(() => ({})),
     Promise.all([...AVATARS, HERO.name].map(name => {
       const url=ROOT+`assets/models/crowd/${name}.glb`;
       return loader.loadAsync(url).catch(() => loader.loadAsync(url));
     })),
     loadImpostor('people'),
+    cast,
   ]);
   A.people = list.map(({scene: root}, i) => {
     const name = AVATARS[i] || HERO.name, own = motion[AVATARS[i] ? name : HERO.body];
@@ -433,6 +440,7 @@ async function loadPeople() {
   });
   // the player: his own model on man_pattern's body and rig, so he moves with that template's baked clips
   A.hero = A.people.pop();
+  A.pedestrians = pedestrians;
   A.peopleAtlas = { tex, n: A.people.length, rows: 9, walkFrames: 8 };
 }
 
