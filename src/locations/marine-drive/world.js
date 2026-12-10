@@ -1,6 +1,8 @@
 import { isUnifiedCity } from '../geography.js';
+import { cityTransform } from '../patna-junction/geo.js';
+import { templePlazaContains, forecourtContains, templeTrees } from '../patna-junction/forecourt.js';
 import { DistrictOverview } from '../../stream/district-overview.js';
-import { patchOverview } from '../../realmap/landmark-patch.js';
+import { maidanOutline, patchOverview } from '../../realmap/landmark-patch.js';
 import { StreetTiles } from '../../stream/street-tiles.js';
 // Real-scale JP Ganga Path world (location "marine-drive", src/locations/marine-drive/index.js). Built from OpenStreetMap (assets/osm/, see tools/osm/).
 // Returns the same interface as world.js buildWorld so player.js / main.js work unchanged:
@@ -15,7 +17,7 @@ import * as TX from '../../tex.js';
 import { rng } from '../../geo.js';
 import { waveMaterial } from '../../env/city-life.js';
 import { loadOSM, Carriageway, RoadIndex, Land, EMB, GROUND, CW_IN, CW_OUT, PARAPET, LANES, ring } from '../../realmap/data.js';
-import { Tiles, Streamer } from '../../realmap/batch.js';
+import { Tiles, Streamer, lampSurface } from '../../realmap/batch.js';
 import { buildRoad, mainRoadOpenings, buildRoadPiers, buildLamps, buildParapets, buildMedianShrubs, roadStudPoints, buildIslandDressing } from '../../realmap/road.js';
 import * as RX from '../../realmap/road-look.js';   // [rx-road]
 import { buildRealBridges } from '../../realmap/bridges-real.js';   // real-roads
@@ -26,6 +28,7 @@ import { buildGroundDetail } from '../../realmap/ground-detail.js';   // [rx-gro
 import { WATER_Y } from '../../realmap/data.js';   // [rx-ground]
 import { waterY } from '../../env/wet.js';
 import { buildLanePaths, cityTrafficRoutes } from '../../realmap/lanes.js';
+import { baileyRoad, cityStreetActivity } from '../../realmap/bailey-road.js';
 import { buildTrees, preloadTrees } from '../../realmap/trees.js';
 import { rippleTexture } from '../../river.js';
 import { naavMaterial } from '../../patna.js';
@@ -36,7 +39,7 @@ import { buildWaterways, channelMaterial } from '../../realmap/waterways.js';
 import { STREET_WIDTHS, clearOfRoads, clearLanes } from '../../realmap/network.js';
 import { realHouses } from '../../realmap/houses.js';                                         // real-city
 import { facadePatch } from '../../house-pbr.js';                                    // rx-houses
-import { prepareCity, buildCitySide, cityLandmarks, addHouseColliders } from '../../realmap/cityside.js';   // real-city
+import { prepareCity, buildCitySide, cityLandmarks, loadCityLandmark, parkLandmarkPaving, addHouseColliders } from '../../realmap/cityside.js';   // real-city
 import { ghatSites, riverRoadOptions, buildRiverside } from '../../realmap/riverside.js';   // [real-river]
 
 const MEDIAN_MAX = 14;
@@ -64,6 +67,11 @@ export async function buildRealWorld(scene, quality = {}, opts = {}) {
   const osm = opts.osm || await loadOSM();
   let R = rng(20251204);
   const baking = new URLSearchParams(location.search).has('bakeCity');
+  const landmarkRequest = baking ? [] : Promise.all([
+    loadCityLandmark('patna-high-court', 'Patna High Court'),
+    loadCityLandmark('golghar', 'Golghar, Patna'),
+    loadCityLandmark('karuna-stupa', 'Karuna Stupa'),
+  ]);
   const W = { real: true, osm, obbs: [], grid: new Map(), circles: [], parked: [], nightSet: [], tick: [], lampPos: [], stallSpots: [], vendorSteam: [] };
   W.setWetness = amount => { wet.value = W.wetness = amount; };
   const onNight = (f) => W.nightSet.push(f);
@@ -101,10 +109,10 @@ export async function buildRealWorld(scene, quality = {}, opts = {}) {
   const slopeMat = soilMaterial({ grass: 1.6, damp: 0.3, key: 'roadSlope' });   // [rx-ground] embankment earth: PBR splat soil + dry grass
   const facade = TX.facadeTextures();
   const bldMat = new THREE.MeshStandardMaterial({ map: facade.map, vertexColors: true, roughness: 0.92, emissive: 0xffffff, emissiveMap: facade.emissive, emissiveIntensity: 0 });
-  facadePatch(bldMat, 'far', { ground: GROUND, storey: 3.2, plinth: 0, low: !!quality.low });   // rx-houses: plaster scan + weathering on the far LOD
-  onNight((n) => { bldMat.emissiveIntensity = n * 1.5; }); waveMaterial(bldMat);   // env-life: windows light up one by one
+  facadePatch(bldMat, 'far', { ground: GROUND, storey: 3.2, plinth: 0, roof: A.tex.concrete.map, low: !!quality.low });   // rx-houses: plaster scan + weathering on the far LOD
+  onNight((n) => { bldMat.emissiveIntensity = n * 1.5; }); waveMaterial(bldMat, { windows: true });   // env-life: windows light up one by one
   // [rx-road] wetness is handled inside asphaltLook (roadPatina no longer applied to the Ganga Path)
-  const streetMat = pbrTop(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.9, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 }), A.tex.asphalt, 5, { k: 0.75, nor: 0.4, rough: 0.8, last: WET_MASK });
+  const streetMat = RX.streetLook({ low: !!quality.low });
   const ghatMat = pbrTop(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.85 }), A.tex.concrete, 2, { k: 0.5, nor: 0.5 });
   const headMat = new THREE.MeshStandardMaterial({ color: 0x333333, emissive: 0xfff0dc, emissiveIntensity: 0 });
   onNight((n) => { headMat.emissiveIntensity = 0.2 + n * 15; }); waveMaterial(headMat);   // env-life: lamp-by-lamp switch-on
@@ -172,13 +180,16 @@ export async function buildRealWorld(scene, quality = {}, opts = {}) {
     const r = index.query(cx, cz, 800, 0, rq);
     return !(r && r.i > 2 && r.i < eb.n - 3 && r.u > CW_OUT);
   };
+  const [courtModel, golgharModel, stupaModel] = await landmarkRequest;
   const cityT = new Tiles(500);
   let allB, signs, tanks;
   if (osm.district) {
     const { bounds, info } = osm.district;
     signs = info.signs; tanks = info.tanks; R = rng(info.seed);
     allB = [];
-    patchOverview(bounds);
+    const maidan = maidanOutline(land);
+    patchOverview(bounds, maidan, !!courtModel);
+    patchOverview(osm.district.clusters, maidan, !!courtModel);
     W.overview = new DistrictOverview(bounds);
     stats.osmBuildings = bounds.length / 6;
   } else {
@@ -199,7 +210,7 @@ export async function buildRealWorld(scene, quality = {}, opts = {}) {
     allB = [...osmB, ...fill, ...extra].filter(landSide);   // [int]
     { const onRoad = clearOfRoads(allB, osm.road.links || [], streets); for (let i = allB.length - 1; i >= 0; i--) if (onRoad.has(allB[i])) allB.splice(i, 1); stats.buildingsOnRoads = onRoad.size; }
     // >>> real-city: building specs + landmarks, far LOD inset under the streamed near detail (houses.js)
-    Object.assign(stats, prepareCity({ allB, index, citySide, streets, land, cws }));
+    Object.assign(stats, prepareCity({ allB, index, citySide, streets, land, cws, courtModel: !!courtModel }));
     tanks = buildBuildings(allB, cityT, R, (x, z) => terrain.at(x, z), 0.22, baking);
     if (baking) W.bakeCity = { signs, tanks, seed: R.state() };
     Object.assign(stats, { osmBuildings: osmB.length, infill: fill.length, poiShops: extra.length });
@@ -211,7 +222,7 @@ export async function buildRealWorld(scene, quality = {}, opts = {}) {
     // The lightweight road ribbons stay available across teleports and on slow connections.
     buildStreets(streets, cityT, (x, z) => terrain.at(x, z));
     if (osm.district) {
-      W.streetTiles = new StreetTiles(scene, {street:streetMat, bld:bldMat}, osm.district.manifest, osm.chunkBase, terrain, land, river.cellMask, (quality.low ? 48 : 96) * 1024 ** 2);
+      W.streetTiles = new StreetTiles(scene, {street:streetMat, bld:bldMat}, osm.district.manifest, osm.chunkBase, terrain, land, river.cellMask, (quality.low ? 48 : 96) * 1024 ** 2, !!courtModel);
       W.overview.skyline(scene, W.streetTiles, bldMat, GROUND, osm.district.clusters);
       streetLift = W.streetTiles.liftAt;
     }
@@ -319,10 +330,8 @@ export async function buildRealWorld(scene, quality = {}, opts = {}) {
     const im = new THREE.InstancedMesh(g, m, heads.length), o = new THREE.Object3D();
     heads.forEach(([x, y, z, yaw], i) => { o.position.set(x, y + 0.06, z); o.rotation.set(0, yaw, 0); o.updateMatrix(); im.setMatrixAt(i, o.matrix); });
     im.frustumCulled = false; im.renderOrder = 2; add(im);
-    // seen from above, dark asphalt returns little of the lamp light: a faint glow keeps the lit road readable from the air
-    const wash = new THREE.MeshBasicMaterial({ map: m.map, color: 0xffdcb0, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false, opacity: 0, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4 });
-    const glow = new THREE.InstancedMesh(g, wash, heads.length); glow.instanceMatrix = im.instanceMatrix; glow.frustumCulled = false; glow.renderOrder = 2; add(glow);
-    onNight((n) => { m.opacity = n; im.visible = glow.visible = n > 0.03; wash.opacity = n * 0.11; }); waveMaterial(m); waveMaterial(wash);
+    onNight((n) => { m.opacity = n * .9; im.visible = n > .03; });
+    waveMaterial(m);
   }
   stats.lamps = lamps.length;
 
@@ -606,10 +615,44 @@ export async function buildRealWorld(scene, quality = {}, opts = {}) {
     W.obbs.push(o); return o;
   };
   if (W.streetTiles) {
+    const forecourtTrees = new Map();
+    const size = W.streetTiles.size;
+    for (const [lx, lz, scale, sp = 1] of templeTrees) {
+      const { x, z } = cityTransform.toCity(lx, lz);
+      if (streetCls && streetCls(x, z, 3.0) >= 0) continue;
+      const key = Math.floor(x / size) + ':' + Math.floor(z / size);
+      const matrix = new THREE.Matrix4().makeScale(scale, scale, scale)
+        .setPosition(x, terrain.at(x,z) + .03, z);
+      const entry = [sp, ...matrix.elements, .92, 1.0, .86];
+      if (forecourtTrees.has(key)) forecourtTrees.get(key).push(entry);
+      else forecourtTrees.set(key, [entry]);
+    }
+    // Lush park canopy framing Golghar compound promenade (zero extra draw calls via tile foliage pool)
+    const golKey = Math.floor(33 / size) + ':' + Math.floor(-53 / size);
+    for (let k = 0; k < 18; k++) {
+      const a = k * Math.PI * 2 / 18 + 0.14;
+      const r = 28.5 + (k % 3) * 4.5;
+      const gx = 33 + Math.cos(a) * r, gz = -53 + Math.sin(a) * r;
+      if (streetCls && streetCls(gx, gz, 2.5) >= 0) continue;
+      const scale = 0.78 + (k % 4) * 0.08, sp = k % 3 === 0 ? 1 : k % 3 === 1 ? 0 : 2;
+      const matrix = new THREE.Matrix4().makeScale(scale, scale, scale).setPosition(gx, terrain.at(gx, gz) + .02, gz);
+      const entry = [sp, ...matrix.elements, .90, .98, .84];
+      if (forecourtTrees.has(golKey)) forecourtTrees.get(golKey).push(entry);
+      else forecourtTrees.set(golKey, [entry]);
+    }
+    const { origin, scaleZ } = cityTransform;
     W.streetTiles.onInstall = (tile, records, foliage) => {
       if (foliage.length) {
-        tile.removeTrees = trees.mount(foliage);
-        tile.removeShrubs = citySideBits.mountShrubs(foliage.filter(row => row[0] === 5));
+        // Each row stores a species index followed by a column-major placement matrix.
+        const plaza = forecourtTrees.get(tile.key);
+        const nearTemple = Math.abs((tile.x + .5) * size - origin.x) < size &&
+          Math.abs((tile.z + .5) * size - origin.z) < size;
+        const outsidePaving = foliage.filter(row => !parkLandmarkPaving(row[13], row[15]) &&
+          !(nearTemple && templePlazaContains(row[13] - origin.x, (row[15] - origin.z) / scaleZ)));
+        // The authored trees reuse the tile's existing impostor draw and near-LOD pool.
+        if (plaza && foliage.some(row => row[0] < 5)) outsidePaving.push(...plaza);
+        tile.removeTrees = trees.mount(outsidePaving);
+        tile.removeShrubs = citySideBits.mountShrubs(outsidePaving.filter(row => row[0] === 5));
       }
       houses.addBuildings(records);
       const grid = new SpatialGrid(40);
@@ -633,7 +676,7 @@ export async function buildRealWorld(scene, quality = {}, opts = {}) {
     };
   }
   W.near = (z) => W.grid.get(Math.floor(z / 20)) || [];
-  Object.assign(stats, cityLandmarks(scene, W, { allB, index, land, terrain }));   // real-city
+  Object.assign(stats, cityLandmarks(scene, W, { allB, index, land, terrain, courtModel, golgharModel, stupaModel }));   // real-city
   for (const [mx, , mz] of golambars.masts) W.addOBB(mx, mz, 0.8, 0.8, 0);   // the high-mast plinth
 
   // ---------- zones: real ghats and neighbourhoods ----------
@@ -707,7 +750,11 @@ export async function buildRealWorld(scene, quality = {}, opts = {}) {
   // ---------- traffic lanes (phase 3) ----------
   W.lanePaths = buildLanePaths(cws);
   W.bridgeRoutes = RB.routes();   // real-roads: J.P. Setu, Gandhi Setu, Atal Path through-routes
-  if (osm.cityRoutes) W.bridgeRoutes.push(...cityTrafficRoutes(osm.cityRoutes,W.terrainAt));
+  if (osm.cityRoutes) {
+    W.bridgeRoutes.push(...cityTrafficRoutes(osm.cityRoutes, W.terrainAt));
+    W.baileyRoad = baileyRoad(W, RB.decks);
+    W.cityStreetActivity = cityStreetActivity(W);
+  }
 
   // ---------- minimap ----------
   const mapCanvas = document.createElement('canvas');
@@ -805,7 +852,9 @@ export async function buildRealWorld(scene, quality = {}, opts = {}) {
     const q2 = {}, built = citySideBits.built;
     const sample = (x, z) => {
       const h = W.groundAt(x, z);
-      if (h < WATER_Y + 0.25 || W.playerHome?.pavedAt(x, z) || W.stationHome?.pavedAt(x,z)) return [h, 0, 0, 0];
+      const jx = x - cityTransform.origin.x, jz = (z - cityTransform.origin.z) / cityTransform.scaleZ;
+      if (h < WATER_Y + 0.25 || W.playerHome?.pavedAt(x, z) || W.stationHome?.pavedAt(x, z) || forecourtContains(jx, jz, 1.1)) return [h, 0, 0, 0];
+      if (jx > 40 && jx < 175 && jz > -90 && jz < 95 && streetLift(x, z) !== null) return [h, 0, 0, 0];
       const r = index.query(x, z, 60, -1, q2);
       if (r && r.c.b[r.i] !== 1) {
         const gap = r.c.gap[r.i], lo = gap > MEDIAN_MAX ? CW_IN - 0.5 : -gap - 0.3;
@@ -843,7 +892,7 @@ export async function buildRealWorld(scene, quality = {}, opts = {}) {
   if (isUnifiedCity(new URLSearchParams(location.search))) {
     const {junctionDistrict} = await import('../junction-district.js');
     W.unifiedCity = true;
-    const district = junctionDistrict(scene, quality, W, {deck:streetMat,conc:concMat});
+    const district = junctionDistrict(scene, quality, W, {deck:RB.deckMat,conc:concMat});
     W.prepareStationSpawn = district.prepareSpawn;
     const corridorZone = W.zoneAt;
     W.zoneAt = (z,x) => district.zoneAt(x,z) ?? corridorZone(z,x);

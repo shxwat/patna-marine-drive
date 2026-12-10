@@ -227,16 +227,33 @@ export function buildRiverside(scene, { land, terrain, eb, sites, stream, qualit
   };
   const PER = 50;   // 20 m cells per 1 km tile
   const FP_KEEP = band.floodplain ?? 3200, FP_FINE = band.floodplainFine ?? 1400;   // metres from the road (location band)
-  let fpTris = 0;
+  const floodTiles = [];
   for (let TI = 0; TI * PER < TNX - 1; TI++) for (let TJ = 0; TJ * PER < TNZ - 1; TJ++) {
     const I0 = TI * PER, J0 = TJ * PER, I1 = Math.min(TNX - 1, I0 + PER), J1 = Math.min(TNZ - 1, J0 + PER);
-    // only tiles near the road corridor (the far bank beyond ~3.5 km is lost in the haze anyway)
-    // trim: a tile whose nearest sample is over FP_FINE from the road is built on the 20 m grid (a quarter of the
-    // vertices; at that distance the 10 m relief is below a pixel), and tiles past FP_KEEP are not built at all
+    // Use the 20 m grid for distant tiles and omit terrain beyond the floodplain band.
     let dNear = Infinity;
-    for (const [a, b] of [[I0, J0], [I1, J0], [I0, J1], [I1, J1], [(I0 + I1) >> 1, (J0 + J1) >> 1], [I0, (J0 + J1) >> 1], [I1, (J0 + J1) >> 1], [(I0 + I1) >> 1, J0], [(I0 + I1) >> 1, J1]]) dNear = Math.min(dNear, M.dRoad[Math.min(NX - 1, 2 * a) * NZ + Math.min(NZ - 1, 2 * b)]);
-    if (dNear >= FP_KEEP) continue;
-    const coarse = dNear > FP_FINE;
+    for (const a of [I0, (I0 + I1) >> 1, I1]) for (const b of [J0, (J0 + J1) >> 1, J1]) {
+      dNear = Math.min(dNear, M.dRoad[Math.min(NX - 1, 2 * a) * NZ + Math.min(NZ - 1, 2 * b)]);
+    }
+    if (dNear < FP_KEEP) floodTiles.push({ TI, TJ, I0, J0, I1, J1, coarse: dNear > FP_FINE });
+  }
+  const averageEdge = (a, mid, b) => { H[mid] = (H[a] + H[b]) / 2; };
+  for (const { I0, J0, I1, J1, coarse } of floodTiles) {
+    if (!coarse) continue;
+    // Match the entire coarse tile to its two rendered triangles per cell.
+    // The fine tiles share these samples at their edges.
+    for (let I = I0; I < I1; I++) for (let J = J0; J < J1; J++) {
+      if (!mine[I * TNZ + J]) continue;
+      const p = 2 * I * NZ + 2 * J, q = p + 2 * NZ, r = p + 2, t = q + 2;
+      averageEdge(p, p + 1, r);
+      averageEdge(q, q + 1, t);
+      averageEdge(p, p + NZ, q);
+      averageEdge(r, r + NZ, t);
+      averageEdge(q, p + NZ + 1, r);
+    }
+  }
+  let fpTris = 0;
+  for (const { TI, TJ, I0, J0, I1, J1, coarse } of floodTiles) {
     const i0 = 2 * I0, j0 = 2 * J0, i1 = Math.min(NX - 1, 2 * I1), j1 = Math.min(NZ - 1, 2 * J1), Wd = j1 - j0 + 1;
     const remap = new Int32Array((i1 - i0 + 1) * Wd).fill(-1), pos = [], col = [], fld = [], idx = [];
     const vert = (i, j) => {

@@ -304,8 +304,6 @@ function polyHouse(K, b, ctx) {
     }
     for (const [x, z] of cps) {
       K.box(D, x, topY + colH / 2, z, 0.15, colH / 2, 0.15, concrete);
-      const len = 0.6 + R() * 0.8;
-      for (const [a, c] of [[-1, -1], [1, -1], [1, 1], [-1, 1]]) K.cyl(D, x + a * 0.09, topY + colH, z + c * 0.09, 0.016, len * (0.85 + R() * 0.3), 3, rust, false);
     }
     if (frame) {   // brick walls half way up between the columns on some sides, a few courses on others
       for (const e of exposedEdges) {
@@ -543,36 +541,53 @@ export function realHouses(scene, { buildings, groundAt, streets, streetCls, onN
     return { role: 'open', lane };
   };
 
-  // street segments per tile for the electric poles and their sagging wires
-  const segs = new Map();
-  for (const st of streets || []) if (st.cls >= 1 && st.cls <= 4) for (let i = 0; i + 1 < st.pts.length; i++) {
-    const [ax, az] = st.pts[i], [bx, bz] = st.pts[i + 1];
-    const k = Math.floor((ax + bx) / 2 / TILE) + ':' + Math.floor((az + bz) / 2 / TILE);
-    let a = segs.get(k); if (!a) segs.set(k, a = []); a.push([ax, az, bx, bz, st.cls]);
+  // Sample each way continuously so short survey segments do not leave gaps in the pole line.
+  const poleRows = new Map();
+  for (const st of streets || []) {
+    if (st.cls < 1 || st.cls > 4 || st.y || st.br) continue;
+    const off = STREET_WIDTHS[st.cls] / 2 + FOOTPATH[st.cls] * .7 + .7;
+    let next = 8, prev = null, index = 0;
+    for (let i = 0; i + 1 < st.pts.length; i++) {
+      const [ax, az] = st.pts[i], [bx, bz] = st.pts[i + 1];
+      const length = Math.hypot(bx - ax, bz - az);
+      if (length < .05) continue;
+      const ux = (bx - ax) / length, uz = (bz - az) / length;
+      for (; next < length; next += 30) {
+        const x = ax + ux * next - uz * off, z = az + uz * next + ux * off;
+        if (streetCls(x, z, .25) !== -1 || Math.hypot(x + 1815, z + 325) < 165) { prev = null; continue; }
+        const pole = { x, z, ux, uz, index: index++, prev };
+        const key = Math.floor(x / TILE) + ':' + Math.floor(z / TILE);
+        if (!poleRows.has(key)) poleRows.set(key, []);
+        poleRows.get(key).push(pole);
+        prev = pole;
+      }
+      next -= length;
+    }
   }
   const poleC = new THREE.Color(0x8e8a82), wireC = new THREE.Color(0x1a1a1a), tfC = new THREE.Color(0x5d625e);
   const poles = (K, k) => {
+    const rows = poleRows.get(k);
+    if (!rows) return;
     const { D } = K.tile();
-    for (const [ax, az, bx, bz, cls] of segs.get(k) || []) {
-      const L = Math.hypot(bx - ax, bz - az); if (L < 20) continue;
-      const ux = (bx - ax) / L, uz = (bz - az) / L, off = STREET_WIDTHS[cls] / 2 + FOOTPATH[cls] * 0.7 + 0.7, nx = -uz * off, nz = ux * off;
-      let prev = null;
-      for (let t = 6; t < L - 4; t += 30) {
-        const x = ax + ux * t + nx, z = az + uz * t + nz, g = groundAt(x, z) - GROUND;
-        if (party(x, z, null)) { prev = null; continue; }
-        K.box(D, x, g + 4.3, z, 0.1, 4.3, 0.1, poleC);
-        K.obox(D, x, g + 8.1, z, -uz, ux, 0.7, 0.05, 0.05, poleC);   // cross arm
-        if (((t / 30) | 0) % 5 === 2) K.obox(D, x + ux * 0.5, g + 6.2, z + uz * 0.5, ux, uz, 0.45, 0.6, 0.35, tfC, true);   // transformer
-        if (prev) for (const w of [-0.6, 0, 0.6]) {   // three wires sagging in four pieces
-          const sx = prev[0] - uz * w, sz = prev[1] + ux * w, ex = x - uz * w, ez = z + ux * w, y0 = prev[2] + 8.15, y1 = g + 8.15;
-          for (let q = 0; q < 4; q++) {
-            const a0 = q / 4, a1 = (q + 1) / 4, sag = (a) => 4 * a * (1 - a) * 0.9;
-            const pa = [sx + (ex - sx) * a0, y0 + (y1 - y0) * a0 - sag(a0), sz + (ez - sz) * a0], pb = [sx + (ex - sx) * a1, y0 + (y1 - y0) * a1 - sag(a1), sz + (ez - sz) * a1];
-            K.quad(D, [[pa[0], pa[1] - 0.02, pa[2]], [pb[0], pb[1] - 0.02, pb[2]], [pb[0], pb[1] + 0.02, pb[2]], [pa[0], pa[1] + 0.02, pa[2]]], [-uz, 0, ux], null, wireC);
-            K.quad(D, [[pb[0], pb[1] - 0.02, pb[2]], [pa[0], pa[1] - 0.02, pa[2]], [pa[0], pa[1] + 0.02, pa[2]], [pb[0], pb[1] + 0.02, pb[2]]], [uz, 0, -ux], null, wireC);
-          }
+    const wires = [-.58, 0, .58];
+    for (const { x, z, ux, uz, index, prev } of rows) {
+      if (party(x, z, null)) continue;
+      const g = groundAt(x, z) - GROUND;
+      K.box(D, x, g + 4.16, z, .12, 4.28, .12, poleC);
+      K.obox(D, x, g + 8.1, z, -uz, ux, .72, .06, .055, tfC);
+      for (const w of wires) K.box(D, x - uz * w, g + 8.22, z + ux * w, .06, .095, .06, poleC);
+      if (index % 5 === 2) K.obox(D, x + ux * .24, g + 5.9, z + uz * .24, ux, uz, .15, .28, .23, tfC);
+      if (!prev || party(prev.x, prev.z, null)) continue;
+      const fromY = groundAt(prev.x, prev.z) - GROUND + 8.31;
+      for (const w of wires) {
+        const sx = prev.x - prev.uz * w, sz = prev.z + prev.ux * w, ex = x - uz * w, ez = z + ux * w;
+        const point = t => [sx + (ex - sx) * t, fromY + (g + 8.31 - fromY) * t - 3.6 * t * (1 - t), sz + (ez - sz) * t];
+        for (let q = 0; q < 4; q++) {
+          const [ax, ay, az] = point(q / 4), [bx, by, bz] = point((q + 1) / 4);
+          const a = [ax, ay - .016, az], b = [bx, by - .016, bz], c = [bx, by + .016, bz], d = [ax, ay + .016, az];
+          K.quad(D, [a, b, c, d], [-uz, 0, ux], null, wireC);
+          K.quad(D, [b, a, d, c], [uz, 0, -ux], null, wireC);
         }
-        prev = [x, z, g];
       }
     }
   };
@@ -676,7 +691,7 @@ export function realHouses(scene, { buildings, groundAt, streets, streetCls, onN
       stepFades();
       if (force) { for (const [, m] of show) scene.add(m); show.length = 0; }
       else if (show.length) { const [, m] = show.shift(); startFade(m); scene.add(m); }
-      const until = force ? Infinity : start + BUDGET;
+      const until = force ? Infinity : start + (stats.live < 5 ? 6.0 : BUDGET);
       while (K.job || cursor < pending.length) {
         if (!K.job) begin(pending[cursor++][1]);
         if (!work(until)) break;

@@ -3,7 +3,7 @@ import * as THREE from '../../lib/three.module.min.js';
 // The baked street surface (tools/osm/streetmesh.mjs): every way buffered to its width and unioned, so
 // junctions are merged shapes instead of overlapping ribbons. Layers are disjoint and lie in one plane
 // just above the ground; triangles that span a fold in the terrain are split until they follow it.
-const STREET_LAYERS = [0x4a4b4e, 0x5c5b58, 0x6d6a63, 0x8b8272, 0xbbb7a8, 0x9a958b];   // arterial, street, lane, dusty edge, paint, footpath
+const STREET_LAYERS = [0x26282e, 0x2f3238, 0x393c43, 0x6e675c, 0xdedbd0, 0x8e8b84];   // arterial, street, lane, dusty edge, paint, footpath
 const FOOTPATH_LAYER = 5, KERB = 0.1;   // footpaths stand a kerb's height above the carriageway
 // soft(x, z): the ground there is sand, scrub or farmland, where a mapped way is an earth track, not asphalt
 export function buildStreetSurface(buffer, T, groundAt, soft = () => false, lift = 0.05) {

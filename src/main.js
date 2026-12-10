@@ -2,11 +2,11 @@ import { isUnifiedCity } from './locations/geography.js';
 import * as THREE from 'three';
 import * as C from './config.js';
 import { buildDiara } from './diara.js';
-import { FADE_MATS } from './realmap/batch.js';
+import { FADE_MATS, ROAD_LAMPS, ROAD_LAMP_LEVEL, Streamer } from './realmap/batch.js';
 import { buildWorld } from './world.js';
 import { makeSky, loadSkyLighting, skyReflection, installAtmosphericDepth, bakeDayEnvironment, SUN_DAY, FOG_SUN_DIR } from './sky.js';
 import { ENV } from './env/env.js';
-import { createEnvCore } from './env/core.js';
+import { createEnvCore, PATNA_LIGHTING, aerialDensity } from './env/core.js';
 import { createEnvPanel } from './env/panel.js';
 import { streetContacts } from './scene-detail.js';
 import { createWeather } from './weather.js';
@@ -43,7 +43,6 @@ import { createLocationPicker } from './location-picker.js';
 import { ChunkManager } from './stream/chunks.js';
 import { StateStore } from './stream/state.js';
 import { ColdStore } from './stream/cold.js';
-import { Streamer } from './realmap/batch.js';
 
 const Q = new URLSearchParams(location.search);
 // The location for this visit (src/locations/): ?loc=<id>, else the title-screen choice saved last time,
@@ -129,7 +128,7 @@ function pixelLimit() {
 // a target of about ULTRA_PIXELS and sharpens it on the way up; the governor below moves that between
 // ULTRA_FLOOR and the full canvas, so a Retina laptop holds its refresh rate instead of shading 6 MP of
 // multisampled HDR every frame.
-const ULTRA_PIXELS = 3.9e6, ULTRA_FLOOR = 2.2e6;
+const ULTRA_PIXELS = 3.2e6, ULTRA_FLOOR = 2.0e6;
 const scenePixelRatio = (pixels) => Math.min(pixelLimit(), Math.sqrt(pixels / (viewWidth * viewHeight)));
 // renderScale is the pixel ratio the world is drawn at. With post-processing the canvas stays at the
 // limit and only the scene target shrinks; without it the canvas itself is resized.
@@ -167,12 +166,12 @@ const sun = new THREE.DirectionalLight(0xffffff, 1);
 sun.castShadow = true;
 // rx-light: one camera-following sun shadow, pushed ahead of the view (most of the box is in
 // front of the camera) and snapped to its own texel grid so edges don't crawl. ~5-7 cm texels.
-const shadowSize = quality.ultra ? 4096 : quality.high ? 2048 : quality.low ? 1024 : 1536;
-let shadowHalf = quality.ultra ? 80 : quality.high ? 70 : quality.low ? 45 : 58;
+const shadowSize = quality.ultra || quality.high ? 2048 : quality.low ? 1024 : 1536;
+let shadowHalf = quality.ultra ? 68 : quality.high ? 62 : quality.low ? 40 : 50;
 let shadowTexel = 2 * shadowHalf / shadowSize;
 sun.shadow.mapSize.set(shadowSize, shadowSize);
-Object.assign(sun.shadow.camera, { left: -shadowHalf, right: shadowHalf, top: shadowHalf, bottom: -shadowHalf, near: 1, far: 560 });
-sun.shadow.bias = -0.00012; sun.shadow.normalBias = 0.04;
+Object.assign(sun.shadow.camera, { left: -shadowHalf, right: shadowHalf, top: shadowHalf, bottom: -shadowHalf, near: 1, far: 520 });
+sun.shadow.bias = -0.0002; sun.shadow.normalBias = 0.025;
 scene.add(sun, sun.target);
 scene.fog = new THREE.FogExp2(0x0b1018, 0.002);
 
@@ -195,7 +194,7 @@ const weather = createWeather(scene,quality);
 // ultra (ultra with 12 samples instead of 8), off on balanced/low. Full-resolution GTAO cost about as much
 // as the whole scene and the depth-aware upsample hides the difference. ?ao=0|1|full overrides.
 const aoMode = Q.get('ao') === '0' ? false : Q.get('ao') === '1' ? 'half' : Q.get('ao') === 'full' ? 'full' : quality.high ? 'half' : false;
-const post = usePost ? screenEffects(renderer,!REAL,quality.ultra || Q.get('fx') === '1',{ ao: aoMode, samples: Number(Q.get('samples')) || 2, aoSamples: quality.ultra ? 12 : undefined }) : null;
+const post = usePost ? screenEffects(renderer,!REAL,quality.ultra || Q.get('fx') === '1',{ ao: aoMode, samples: Number(Q.get('samples')) || 2 }) : null;
 if (post && renderScale < pixelLimit()) post.setScale(renderScale / pixelLimit());
 if (!REAL) buildDiara(scene, world);
 // real lights borrowed from the nearest street lamps (fixed count, so no shader recompiles)
@@ -206,6 +205,7 @@ for (let i = 0; i < LAMP_N; i++) { const l = new THREE.PointLight(0xffd6a8, 0, 3
 // handed to another lamp, so pools of light never jump from one pole to the next.
 const lampSlots = lampLights.map(() => ({ lamp: null, gain: 0 })), nearLamps = [], nearLampD = [];
 function updateLampLights(fx, fz, dt) {
+  ROAD_LAMP_LEVEL.value = lampN;
   nearLamps.length = nearLampD.length = 0;
   if (lampN >= 0.05) for (const p of world.lampPos) {
     const dz = p[2] - fz; if (dz > 120 || dz < -120) continue;
@@ -224,13 +224,18 @@ function updateLampLights(fx, fz, dt) {
   for (const lamp of nearLamps) {
     if (lampSlots.some(slot => slot.lamp === lamp)) continue;
     const free = lampSlots.find(slot => slot.lamp === null);
-    if (free) free.lamp = lamp;
+    if (free) {
+      free.lamp = lamp;
+      free.surface = lamp[4] ?? world.heightAt(lamp[0], lamp[2], lamp[1] - 8);
+    }
   }
   for (let i = 0; i < LAMP_N; i++) {
     const l = lampLights[i], slot = lampSlots[i], p = slot.lamp;
-    if (!p) { l.intensity = 0; continue; }
+    const pool = ROAD_LAMPS.value[i];
+    if (!p) { l.intensity = 0; pool.w = 0; continue; }
     l.position.set(p[0], p[1], p[2]);
     l.intensity = slot.gain * lampN * 55 * p[3] * Math.min(1, Math.max(0, 1.4 - Math.hypot(p[0] - fx, p[2] - fz) / 80));
+    pool.set(p[0], slot.surface, p[2], l.intensity * .009);
   }
 }
 const traffic = new Traffic(scene, perLane, quality, world.parked, REAL);
@@ -307,10 +312,10 @@ const envPanel = createEnvPanel(envCore, hud);
 window.__env = { ENV, core: envCore, panel: envPanel };
 weather.onCycle = (preset) => { envCore.preset(preset); envPanel?.syncSliders(); };
 let night = 0, gold = 0;
-const cN = { hs: new THREE.Color(0x2a3a58), hg: new THREE.Color(0x0c0c10), fog: new THREE.Color(0x0d121c) };
-// rx-light: day = hazy Indo-Gangetic afternoon; the fog colour is also the sky's horizon haze
-const cD = { hs: new THREE.Color(0xc4d6e8), hg: new THREE.Color(0x6f6450), fog: new THREE.Color().setRGB(.57, .615, .66) };
-const cG = { hs: new THREE.Color(0xd6c4ae), hg: new THREE.Color(0x86705c), fog: new THREE.Color(0xdcaa80), sun: new THREE.Color(0xffa860) };
+const cN = { hs: new THREE.Color(0x283854), hg: new THREE.Color(0x10131c), fog: new THREE.Color(0x070b14) };
+// rx-light: day = crisp Indian afternoon sky with warm dusty horizon; fog matches horizon haze
+const cD = { hs: new THREE.Color(PATNA_LIGHTING.skyFill), hg: new THREE.Color(PATNA_LIGHTING.groundBounce), fog: new THREE.Color().setRGB(.60, .63, .67) };
+const cG = { hs: new THREE.Color(0xc8b29a), hg: new THREE.Color(0x745f4d), fog: new THREE.Color(0xdc9d6e), sun: new THREE.Color(0xff9a4e) };
 const tmpC = new THREE.Color(), sunDir = new THREE.Vector3().copy(SUN_DAY);
 const stormColor = new THREE.Color(0x747e84), winterColor = new THREE.Color(0xa6acae);
 const moonColor = new THREE.Color(0x9fb4d8), rainTint = new THREE.Color(), rainDay = new THREE.Color(.55, .64, .72), rainNight = new THREE.Color(.13, .155, .2);
@@ -323,8 +328,8 @@ function lightOption(name, fallback) {
   return raw !== null && raw.trim() && Number.isFinite(value) && value >= 0 ? value : fallback;
 }
 const debugCam = Q.has('debug');
-const DAY = { sun: lightOption('sun',6), env: lightOption('env',.7), exposure: lightOption('exp',1.38),
-  fog: lightOption('fogd',.00048), haze: lightOption('haze',.7) };
+const DAY = { sun: lightOption('sun', 7.6), env: lightOption('env', .50), exposure: lightOption('exp', PATNA_LIGHTING.dayExposure),
+  fog: lightOption('fogd', .00058), haze: lightOption('haze', .68) };
 const DEG = Math.PI / 180, smooth01 = THREE.MathUtils.smoothstep;
 const BAKED_SUN_AZ = Math.atan2(SUN_DAY.z, SUN_DAY.x);
 // Sunlight through the air: Rayleigh + Patna's dust/smoke aerosol along the Kasten-Young air mass,
@@ -379,7 +384,7 @@ function applyNight() {
   hemi.color.copy(cD.hs).lerp(cG.hs, g).lerp(cN.hs, n); hemi.groundColor.copy(cD.hg).lerp(cG.hg, g).lerp(cN.hg, n);
   // The baked sky IBL is the daylight fill; the hemisphere light only lifts dusk and night
   // (more under a bright moon) and overcast days (the light is all sky, no sun).
-  hemi.intensity = ((.12 + g * .22 + cloudDim * .2) * (1 - n) + n * (.38 + .2 * ENV.moon.illumination * moonUp)) * (1-storm*.29) + storm*(1-n)*.55 + flash*.95;
+  hemi.intensity = ((.08 + g * .14 + cloudDim * .2) * (1 - n) + n * (.60 + .2 * ENV.moon.illumination * moonUp)) * (1-storm*.29) + storm*(1-n)*.55 + flash*.95;
   // the shadow light is the sun by day, the moon by night; they hand over near -1.5 deg where both are 0
   const sunVis = smoothstep(-1 * DEG, 4 * DEG, sunAlt);
   const moonI = (1 - smoothstep(-6 * DEG, -2 * DEG, sunAlt)) * moonUp * Math.pow(ENV.moon.illumination, 1.4) * .34;
@@ -389,13 +394,13 @@ function applyNight() {
   // golden hour: the haze model alone leaves a low winter sun nearly dark and the scene grey; keep a warm
   // raking light down to the horizon (fades with cloud, rain and fog like the rest of the sun)
   const goldLift = g * sunVis * atten;
-  const sunI = DAY.sun * Math.max(sunGain, .38 * goldLift) * sunVis * atten;
+  const sunI = DAY.sun * Math.max(sunGain, .58 * goldLift) * sunVis * atten;
   const moonL = moonI * (1 - cloudDim * .85) * (1 - storm * .9) * (1 - winter * .5);
   if (sunAlt > -1.5 * DEG) {
     sunDir.fromArray(ENV.sun.dir); if (sunDir.y < .02) sunDir.y = .02;
     const peak = Math.max(trans[0], trans[1], trans[2], 1e-4);
-    sun.color.setRGB(trans[0] / peak, trans[1] / peak, trans[2] / peak).lerp(tmpC.set(0xfff0dc), .35 * smoothstep(20 * DEG, 50 * DEG, sunAlt));
-    sun.color.lerp(cG.sun, .6 * goldLift);
+    sun.color.setRGB(trans[0] / peak, trans[1] / peak, trans[2] / peak).lerp(tmpC.set(0xfff4e0), .52 * smoothstep(18 * DEG, 48 * DEG, sunAlt));
+    sun.color.lerp(cG.sun, .82 * goldLift);
   } else {
     if (moonAlt > 0) sunDir.fromArray(ENV.moon.dir); else sunDir.copy(lightDir);
     if (sunDir.y < .05) sunDir.y = .05;
@@ -416,8 +421,7 @@ function applyNight() {
   scene.fog.color.copy(tmpC.copy(cD.fog).lerp(cG.fog,g).lerp(cN.fog,n))
     .lerp(stormColor,storm*.62).lerp(winterColor,winter*(1-n*.75));
   // fog density from the visibility (Koschmieder: ~2% contrast at the visibility distance)
-  const visDensity = Math.min(.02, Math.max(.00012, 2.26 / Math.max(50, ENV.visibility))) * (DAY.fog / .00048);
-  scene.fog.density = visDensity + g*.00033 + n*.0011 + storm*.0021 + winter*.0012;
+  scene.fog.density = aerialDensity(ENV.visibility, ENV.haze, g, n, storm, winter, DAY.fog / .00048);
   skyU.uHaze.value.copy(scene.fog.color);
   skyU.uHazeAmount.value = THREE.MathUtils.lerp(DAY.haze*(.75+.5*ENV.haze)*(1-n*.6), .97, winter); skyU.uHazeFall.value = 7.5 - winter*6.3;
   // IBL crossfade, quantised so the 384x512 blend only re-renders when the mix visibly changes
@@ -425,12 +429,13 @@ function applyNight() {
   if (qn !== lightingNight || qg !== lightingGold) {
     scene.environment = reflectionsFor(qn,qg); lightingNight=qn; lightingGold=qg;
   }
-  scene.environmentIntensity = THREE.MathUtils.lerp(THREE.MathUtils.lerp(DAY.env, .8, g), .62, n) * (1 + cloudDim * .35 * (1 - n)) * (1 - storm * .25);
-  renderer.toneMappingExposure = THREE.MathUtils.lerp(THREE.MathUtils.lerp(DAY.exposure, 1.2, g), .95, n) * (1 + .18 * cloudDim * (1 - n));
+  scene.environmentIntensity = THREE.MathUtils.lerp(THREE.MathUtils.lerp(DAY.env, .74, g), .62, n) * (1 + cloudDim * .35 * (1 - n)) * (1 - storm * .25);
+  renderer.toneMappingExposure = THREE.MathUtils.lerp(THREE.MathUtils.lerp(DAY.exposure, PATNA_LIGHTING.duskExposure, g), PATNA_LIGHTING.nightExposure, n) * (1 + .18 * cloudDim * (1 - n));
   rainTint.copy(rainDay).lerp(rainNight, n).multiplyScalar(1 + lampN * .35 * n);
   // lights bleed further in the dark and through mist
   if (post) post.warmth = .85 * goldLift;
-  if (post) post.bloom = (.3 + n * .35 + Math.min(.5, winter * .5 + ENV.haze * .12)) * bloomGain;
+  if (post) post.bloom = (.26 + n * .42 + Math.min(.45, winter * .45 + ENV.haze * .10)) * bloomGain;
+  if (post) post.threshold = THREE.MathUtils.lerp(1.14, .92, n);
 }
 envCore.updateEnv(1 / 60);
 applyNight();
@@ -438,6 +443,8 @@ window.__env.apply = applyNight;
 
 // ---------- player ----------
 const parked = [];   // vehicles the player owns (driven one included)
+let captureFocus = null;   // set only by the headless scenery camera
+
 const startVar = A.veh[Q.get('car')] ? Q.get('car') : A.veh[MY_CAR] ? MY_CAR : SCORPIO_S11;
 const carProbe = !quality.high || Q.get('probe') === '0' ? null : new CarReflections(renderer, quality.ultra ? 256 : 128);
 let car = new PlayerVehicle(scene, Object.keys(VARIANTS).find((k) => VARIANTS[k].includes(startVar)) || 'suv', startVar, { detailed: !quality.low, paint: startVar === MY_CAR ? Z_BLACK : undefined });
@@ -739,6 +746,9 @@ function updateCamera(dt) {
     mode === 'car' && car.impact > 3 ? Math.min(.16, car.impact * .009) : 0);
   camera.position.y += camS.bump * motionAmount;
   sky.position.copy(camera.position);
+  updateSunShadow(px, py, pz);
+}
+function updateSunShadow(px, py, pz) {
   // Stabilise the orthographic projection in the light's own pixel grid, including on ramps.
   shadowX.crossVectors(up, sunDir).normalize();
   shadowY.crossVectors(sunDir, shadowX);
@@ -1089,14 +1099,14 @@ function step(dt, draw = true) {
 
   // AI first (uses last-frame player positions)
   sceneCars.length = solidCars.length = obstacles.length = 0;
-  for (const v of parked) sceneCars.push(v);
+  for (const v of parked) if (!captureFocus || v !== car) sceneCars.push(v);
   for (const v of world.parked) sceneCars.push(v);
   for (const k of life.drift) sceneCars.push(k.v);
   for (const v of sceneCars) solidCars.push(v);
   if (police) for (const v of police.active) solidCars.push(v);
   for (const v of solidCars) obstacles.push(v);
   if (mode === 'foot') obstacles.push(walker);
-  const focus = mode === 'car' ? car : walker;
+  const focus = captureFocus || (mode === 'car' ? car : walker);
   let walkers = 0;
   for (const person of crowd.people) {
     if (Math.abs(person.z - focus.z) > 75 || Math.abs(person.x - focus.x) > 38) continue;
@@ -1135,14 +1145,14 @@ function step(dt, draw = true) {
     o.x = x; o.y = y; o.z = z; o.width = width; o.fast = spd > 2; o.spd = spd; o.vx = vx; o.vz = vz; o.player = player;
     threats.push(o);
   };
-  threat(car.x, car.y, car.z, car.dims.W, Math.abs(car.speed), car.vx || 0, car.vz || 0, mode === 'car');
+  if (!captureFocus) threat(car.x, car.y, car.z, car.dims.W, Math.abs(car.speed), car.vx || 0, car.vz || 0, mode === 'car');
   life.threats(threats);
   for (const v of traffic.near(focus.x, focus.z, 105, threatNear)) {
     if (!REAL && (Math.abs(v.x) <= 9 || Math.abs(v.y) >= 3)) continue;
     // only moving traffic can frighten anyone: parked and queued cars are not threats
     if (v.speed > 2) threat(v.x, v.y, v.z, v.dims.W, v.speed, Math.sin(v.yaw) * v.speed, Math.cos(v.yaw) * v.speed, false);
   }
-  if (cameraInStep) updateCamera(dt);
+  if (cameraInStep && !captureFocus) updateCamera(dt);
   const ev = crowd.update(t, dt, threats, focus, mode === 'foot' && !wasted && !interactions.active ? walker : null, traffic, solidCars, camera);
   for (const e of ev) {
     if (e.type === 'hitPlayer') {
@@ -1252,7 +1262,7 @@ function drawFrame(dt = t - presentedTime, alpha = 1) {
   }
   // Match the shadow caster to the interpolated car pose. A simulation-timed shadow
   // can otherwise stick to the road for several displayed frames, then jump ahead.
-  const driverCar = mode === 'car' ? car : null;
+  const driverCar = !captureFocus && mode === 'car' ? car : null;
   if (driverCar && nightShadows && !renderer.shadowMap.needsUpdate) {
     const { position, rotation } = driverCar.group;
     const drift = position.distanceTo(shadowCarPosition) + Math.abs(ad(rotation.y, shadowCarYaw)) * driverCar.dims.L / 2;
@@ -1261,7 +1271,8 @@ function drawFrame(dt = t - presentedTime, alpha = 1) {
   if (sound.on) sound.update(Math.max(0, dt), envAudio(mode === 'car' ? car : walker));
   traffic.writeMatrices(live ? alpha : 1);
   world.treeFocus(camera.position.x, camera.position.z);
-  world.updateScenery(camera, dt, mode === 'foot' ? walker : car);
+  const sceneryFocus = captureFocus || (mode === 'foot' ? walker : car);
+  world.updateScenery(camera, dt, sceneryFocus);
   if (streaming) {
     if (world.streetTiles) {
       world.streetTiles.focalPixels = renderer.domElement.height * camera.projectionMatrix.elements[5] * .5;
@@ -1269,10 +1280,10 @@ function drawFrame(dt = t - presentedTime, alpha = 1) {
     }
     chunks.framePressure = quality.budget;
     chunks.update(camera, dt);
-    world.streetTiles?.update(chunks.focus, mode === 'car' ? car : walker);
+    world.streetTiles?.update(chunks.focus, sceneryFocus);
   }
   updateContacts?.(camera, crowd.pool.active, mode === 'foot' ? walker : null);
-  if (carProbe && mode === 'car' && dt > 0) {
+  if (carProbe && driverCar && dt > 0) {
     carProbe.attach(car);
     carProbe.update(scene, dt, quality.budget);
   }
@@ -1503,7 +1514,18 @@ if (Q.has('capture') || Q.has('debug')) {
   window.__press = (c) => once.add(c);
   window.__game = { scene, get car() { return car; }, get mode() { return mode; }, traffic, walker, world, weather, camS, camera, renderer, crowd, life, police, get hp() { return hp; }, set hp(v) { hp = v; }, interactions, get jack() { return interactions.active; }, get parked() { return parked; }, fullmap,
     // rx-light: headless camera checks (move the camera, refresh the shadow box, render with post)
-    city, ENV, sun, post, sound, draw() { renderer.shadowMap.needsUpdate = true; drawFrame(); },
+    city, ENV, sun, post, sound,
+    setSceneryFocus(point) {
+      if (!Q.has('capture')) return;
+      captureFocus = point ? { ...point, vx: 0, vz: 0, speed: 0 } : null;
+      car.group.visible = !point;
+      car.setDriven(!point && mode === 'car');
+    },
+    draw() {
+      if (captureFocus) updateSunShadow(captureFocus.x, captureFocus.y, captureFocus.z);
+      renderer.shadowMap.needsUpdate = true;
+      drawFrame();
+    },
     // one display frame of `seconds` through the real play path (blended poses, camera per frame)
     frame(seconds) { cameraInStep = false; drawFrame(seconds, advanceSimulation(seconds)); cameraInStep = Q.has('capture'); } };
 }

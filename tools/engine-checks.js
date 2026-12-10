@@ -116,6 +116,27 @@ export function runEngineChecks(win, scenario) {
       assert([v.x, v.y, v.z, v.yaw, v.speed].every(Number.isFinite), 'Traffic produced a non-finite pose');
     }
     notes.push('Real-map pedestrian obstacles, stacked road levels, and traffic route bounds');
+  } else if (scenario === 'simulation-bailey') {
+    const source = { x: car.x, y: car.y, z: car.z };
+    const x = -1417, z = -2212;
+    const onBailey = v => traffic.paths[v.lane].localSpeed;
+    g.setSceneryFocus({ x, z, y: world.terrainAt(x, z) });
+    step(120);
+    const moving = traffic.vehicles.filter(v => v.active && onBailey(v) && v.speed > 1);
+    const aboveGround = v => v.y > world.terrainAt(v.x, v.z) + 2.5;
+    assert(moving.some(aboveGround) && moving.some(v => !aboveGround(v)), 'Bailey Road did not have traffic on both levels');
+    assert(moving.some(v => v.type === 'bike') && moving.some(v => v.type === 'auto'), 'Bailey Road traffic lost its two- and three-wheelers');
+    assert(!moving.some(v => v.variant === 'Fortuner'), 'A Fortuner was assigned to Bailey Road local traffic');
+    assert(!moving.some(v => world.audioBlockedAt(v.x, v.y + .65, v.z)), 'Bailey Road traffic entered a building');
+    const people = g.crowd.people.filter(p => p.sidewalk);
+    assert(people.length > 0, 'Bailey Road sidewalks were empty');
+    assert(!people.some(p => world.trafficSurfaceAt(p.x, p.z, p.y, .1)), 'Bailey Road sidewalk crowd occupied a travel lane');
+    g.setSceneryFocus(source);
+    step(30);
+    assert(!traffic.vehicles.some(onBailey), 'Bailey Road did not return borrowed vehicles to the main pool');
+    assert(![...g.crowd.people, ...g.crowd.away].some(p => p.sidewalk), 'Bailey Road crowd was retained after leaving');
+    g.setSceneryFocus(null);
+    notes.push('Mixed traffic on both road levels, sidewalk clearance, and pool reuse');
   } else if (scenario === 'simulation-junction') {
     const { bridges } = world;
     assert(!bridges.decks.some(deck => deck.ids.some(id => [315616230, 477642226, 1195991823].includes(id))),

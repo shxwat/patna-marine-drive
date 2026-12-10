@@ -2,6 +2,7 @@
 // embankment (west, at grade on the bund) or viaduct (east, bridge=yes), and median lamps.
 import * as THREE from 'three';
 import { Tiles } from './batch.js';
+import { FLYOVER_AO } from './structure-ao.js';
 import { EMB, CW_IN, CW_OUT, PARAPET } from './data.js';
 import { promenadeAt, PY } from './promenade.js';
 import { hedgeGeometry, cardFoliageMaterial, cardDepthMaterial, soilBedMaterial } from './trees.js';   // median planting
@@ -126,7 +127,12 @@ export function pier(b, x, z, yaw, bot, top, c1, c2, size = {}) {
   for (let k = 0; k < SIDES; k++) {
     const a0 = k / SIDES * Math.PI * 2, a1 = (k + 1) / SIDES * Math.PI * 2, am = (a0 + a1) / 2;
     const n = [nx * Math.cos(am) + tx * Math.sin(am), 0, nz * Math.cos(am) + tz * Math.sin(am)];
-    b.quad(pt(Math.cos(a0) * r, Math.sin(a0) * r, bot), pt(Math.cos(a1) * r, Math.sin(a1) * r, bot), pt(Math.cos(a1) * r, Math.sin(a1) * r, top - capH), pt(Math.cos(a0) * r, Math.sin(a0) * r, top - capH), n, null, c2);
+    const column = size.mural ?? b;
+    // One complete panel spans each quarter of the column.
+    const u = (k % 3) / 3, nextU = u + 1 / 3;
+    const height = top - capH - bot;
+    const uv = size.mural ? [[u, 0], [nextU, 0], [nextU, 1], [u, 1]] : [[-1, 0], [-1, 0], [-1, height], [-1, height]];
+    column.quad(pt(Math.cos(a0) * r, Math.sin(a0) * r, bot), pt(Math.cos(a1) * r, Math.sin(a1) * r, bot), pt(Math.cos(a1) * r, Math.sin(a1) * r, top - capH), pt(Math.cos(a0) * r, Math.sin(a0) * r, top - capH), n, uv, c2);
   }
   // hammerhead: wide at the top (bearings for the girder), narrowing to the column
   const cw = size.cap ?? 3.8, cb = size.neck ?? 1.25, cd = size.depth ?? 0.95;
@@ -134,7 +140,7 @@ export function pier(b, x, z, yaw, bot, top, c1, c2, size = {}) {
     b.quad(pt(-cb, s * cd, top - capH), pt(cb, s * cd, top - capH), pt(cw, s * cd, top), pt(-cw, s * cd, top), [tx * s, 0, tz * s], null, c1);
     b.quad(pt(s * cb, -cd, top - capH), pt(s * cb, cd, top - capH), pt(s * cw, cd, top), pt(s * cw, -cd, top), [nx * s, -0.6, nz * s], null, c1);
   }
-  b.quad(pt(-cb, -cd, top - capH), pt(cb, -cd, top - capH), pt(cb, cd, top - capH), pt(-cb, cd, top - capH), [0, -1, 0], null, c1);
+  b.quad(pt(-cb, -cd, top - capH), pt(cb, -cd, top - capH), pt(cb, cd, top - capH), pt(-cb, cd, top - capH), [0, -1, 0], null, c1.clone().multiplyScalar(FLYOVER_AO));
   // bearing pads
   const pad = size.pads ?? 2.1;
   for (const a of [-pad, pad]) for (const s of [-1, 1]) b.quad(pt(a - 0.35, s * 0.35, top + 0.02), pt(a + 0.35, s * 0.35, top + 0.02), pt(a + 0.35, s * 0.35, top + 0.2), pt(a - 0.35, s * 0.35, top + 0.2), [tx * s, 0, tz * s], null, c2);
@@ -198,9 +204,11 @@ export function buildLamps(lamps, headMat) {
     // arms point across the road (along the outward normal)
     o.position.set(l.x, l.y, l.z); o.rotation.set(0, Math.atan2(l.nx, l.nz), 0); o.updateMatrix();
     mPole.setMatrixAt(i, o.matrix); mHead.setMatrixAt(i, o.matrix);
-    lampPos.push([l.x + l.nx * 2.2, l.y + 9.8, l.z + l.nz * 2.2, 1]);
+    lampPos.push([l.x + l.nx * 2.2, l.y + 9.8, l.z + l.nz * 2.2, 1, l.deckY]);
   });
   mPole.castShadow = true;
+  mPole.name = 'Ganga Path streetlight poles';
+  mHead.name = 'Ganga Path streetlight heads';
   return { meshes: [mPole, mHead], lampPos };
 }
 

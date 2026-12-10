@@ -8,8 +8,8 @@ import { GROUND, ring } from './data.js';
 import { rng } from '../geo.js';
 
 const STOREY = 3.2;
-// Patna facades: lime-washed cream and white, pastel pinks/yellows/greens, raw grey concrete, exposed brick
-const PALETTE = [0xe4dcc6, 0xe2d6b4, 0xe2b4a4, 0xe8c3b8, 0xe6cb7c, 0xdcb766, 0xbcd2b0, 0xc8d49c, 0xb0c6d4, 0xcdbcd2, 0xecc6a2, 0xb3aea4, 0xb27a5c, 0xa8a399];
+// Authentic Patna facades: weathered chalk lime, dusty sandstone, muted ochre, raw cement, terracotta brick
+const PALETTE = [0xd6cfc2, 0xcbbfaa, 0xc2a898, 0xcab6a6, 0xbeb492, 0xb29e7e, 0xaab4a4, 0xb4b89e, 0xa4b0b8, 0xb6aeb2, 0xc4b098, 0xa29d94, 0x9e6a52, 0x948f87];
 const SHOP_COLS = [['#c8102e', '#ffffff'], ['#ffd400', '#1a1a1a'], ['#0b4f9c', '#ffffff'], ['#0f7b3f', '#ffffff'], ['#f26a1b', '#ffffff'], ['#ffffff', '#b0161d'], ['#5a1d7a', '#ffe680'], ['#111111', '#ffcc33']];
 
 export class SpatialGrid {
@@ -50,7 +50,7 @@ export function buildStreets(streets, T, groundAt) {
   for (const s of streets) {
     if (s.br) continue; // Elevated ways are built by the bridge renderer.
     const w = STREET_W[s.cls] / 2;
-    col.setHex(s.cls <= 1 ? 0x4a4b4e : s.cls <= 3 ? 0x5c5b58 : 0x6d6a63);
+    col.setHex(s.cls <= 1 ? 0x26282e : s.cls <= 3 ? 0x2f3238 : 0x393c43);
     const frames = roadFrame(s.pts);
     const heights = s.pts.map(([x, z]) => groundAt(x, z) + 0.047 - s.cls * 0.004);
     const edge = (i, side) => [s.pts[i][0] + frames[i][0] * w * side,
@@ -178,6 +178,7 @@ export function infill({ buildings, streets, land, road, R, citySide, maxDist = 
 export function buildBuildings(list, T, R, groundAt = null, inset = 0, baking = false) {
   const col = new THREE.Color(), tanks = [];
   for (const b of list) {
+    if (b.visualReplacement) continue;
     if (b.spec) col.setHex(b.spec.kind === 'shed' ? 0x9a978f : b.spec.kind === 'brick' ? 0xb27a5c : b.spec.kind === 'cement' ? 0xa9a59d : b.spec.paint);
     else col.setHex(b.type === 5 ? (R() < 0.5 ? 0xf0e6d2 : 0xe6b36a) : b.type === 4 ? 0x9a978f : PALETTE[(R() * PALETTE.length) | 0]);
     col.multiplyScalar(0.9 + R() * 0.14);

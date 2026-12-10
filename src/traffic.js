@@ -515,7 +515,8 @@ export class Traffic {
     this.zones = P.map(() => []);
     for (let i = 0; i < P.length; i++) for (let j = i + 1; j < P.length; j++) {
       const pi = P[i], pj = P[j];
-      if (pi.mainline && pj.mainline) continue; // Separate lanes already use normal following and lane changes.
+      // Parallel marked lanes already use normal following and geometry checks.
+      if ((pi.mainline && pj.mainline) || (pi.parallel && pi.parallel === pj.parallel)) continue;
       const hj = hashes[j], near = new Int32Array(pi.n).fill(-1);
       let any = false;
       for (let k = 0; k < pi.n; k++) {
@@ -718,6 +719,7 @@ export class Traffic {
     const V = this.vehicles, n = V.length;
     const bubble = focus && this.bubble;
     if (bubble) this.followBubble(bubble, focus, obstacles);
+    if (focus) this.local?.update(focus, obstacles);
     // Time of day: sunset is rush hour on Marine Drive, afternoons are steady, late night thins right out.
     // env-life: when the living city drives traffic (this.env), density follows ENV.trafficLevel (rush hours x weather)
     const E = this.env, nt = this.night;
@@ -782,7 +784,7 @@ export class Traffic {
       v.ph += dt * Math.min(1, v.speed / 2.8);
       // bikes slip between / beside slow cars instead of queueing behind them
       if (v.type === 'bike' && !onRing && v.lead && (v.leadKind === 'lane' || (v.leadKind === 'obs' && v.lead.dims)) && v.lead.type !== 'bike' && v.gap < 9 && v.leadV < 5 && !(v.stopT > 0)) {
-        if (!(v.filtT > 0)) v.filtSide = path.open ? 1.6 : v.lane === 0 ? 1.8 : (R() < 0.6 ? 2.4 : -1.8);
+        if (!(v.filtT > 0)) v.filtSide = path.localSpeed ? .95 : path.open ? 1.6 : v.lane === 0 ? 1.8 : (R() < 0.6 ? 2.4 : -1.8);
         v.filtT = 3;
       }
       v.filtT -= onRing ? dt * 4 : dt;
@@ -790,6 +792,7 @@ export class Traffic {
       v.filt += THREE.MathUtils.clamp(ft - v.filt, -dt * 1.1, dt * 1.1);
       v.latOff = v.latBase + Math.sin(v.ph * (0.13 + v.pers * 0.1)) * v.wAmp + Math.sin(v.ph * 0.031) * v.wAmp * 0.28 + (v.pull || 0) + v.filt;
       let target = v.des * v.pers * (1 + 0.037 * Math.sin(v.ph * 0.21)) * (onRing ? 0.49 : 1) * eSpeed;
+      if (path.localSpeed) target = Math.min(target, path.localSpeed * (0.72 + v.rank * .36) * eSpeed);
       // late at night a few bikes tear down the empty drive
       if (E && E.nightBikes > 0.05 && v.type === 'bike' && v.rank < 0.35) target *= 1 + 0.5 * E.nightBikes;
       // dense fog: some drivers crawl with their hazards on
@@ -910,8 +913,16 @@ export class Traffic {
   tryRespawn(v, focus, obstacles) {
     const path = this.paths[v.lane], list = this.byLane?.[v.lane] || [];
     const bubble = focus && this.bubble && v.lane < this.bubble.lanes ? this.bubble : null;
+    const local = path.localSpeed && this.local?.windows.get(v.lane);
+    if (path.localSpeed && !local) return;
+    const feedFrom = local && (local.filling ? local.lo : Math.max(local.lo, local.s - 123));
+    const feedTo = local && (local.filling ? local.hi : Math.min(local.hi, local.s - 55));
+    const near = local ? (local.filling ? 18 : 55) : bubble?.near ?? 320;
     for (let tries = 0; tries < 32; tries++) {
-      if (tries === 0 && !focus) { /* keep the constructor's platoon spot */ }
+      if (local) {
+        if (feedTo <= feedFrom) break;
+        v.s = feedFrom + R() * (feedTo - feedFrom);
+      } else if (tries === 0 && !focus) { /* keep the constructor's platoon spot */ }
       else if (list.length && R() < 0.65 && !bubble?.dress) {
         const b = list[(R() * list.length) | 0];
         v.s = path.wrap(b.s - (b.dims.L + v.dims.L) / 2 - 3 - R() * 9);
@@ -923,13 +934,13 @@ export class Traffic {
       v.lat = 0; v.filt = 0; v.filtT = 0; v.pull = 0; v.stopT = 0;
       this.place(v);
       const away = focus ? Math.hypot(v.x - focus.x, v.z - focus.z) : 0;
-      if (focus && away < (bubble ? bubble.near : 320)) continue;
+      if (focus && away < near) continue;
       if (bubble && away > bubble.reach - 40) continue;
       v.yaw = v.pyaw;
       // never where it can be seen arriving, unless the whole stretch is being dressed at once
-      if (focus && !(bubble && bubble.dress) && (bubble || tries < 28) && this.inView(v)) continue;
-      if (!this.roomAt(v, obstacles, 2.5)) continue;
-      v.speed = v.des * 0.7; v.active = true; v.stuck = 0; v.ghost = 0; v.plan = null; v.sig = 0; v.steer = 0; v.kp = 0; v.pullOut = false;
+      if (focus && !local?.filling && !bubble?.dress && (local || bubble || tries < 28) && this.inView(v)) continue;
+      if (!this.roomAt(v, obstacles, 2.5) || (local && !this.local.clearAt(v))) continue;
+      v.speed = local ? Math.min(v.des, path.localSpeed) * .55 : v.des * .7; v.active = true; v.stuck = 0; v.ghost = 0; v.plan = null; v.sig = 0; v.steer = 0; v.kp = 0; v.pullOut = false;
       this.reindex(v);
       return;
     }
@@ -1062,7 +1073,8 @@ export class Traffic {
       }
       const detail = this.details.get(v);
       const useDetail = detail && detail._warmed;
-      const cutoff = this.quality.ultra ? 205 : this.quality.high ? 145 : this.quality.low ? 58 : 118;
+      const cutoff = this.paths[v.lane]?.localSpeed ? (this.quality.low ? 38 : 57)
+        : this.quality.ultra ? 205 : this.quality.high ? 145 : this.quality.low ? 58 : 118;
       const far = !useDetail && v.renderFar && d > cutoff + (v.wasFar ? -12 : 12);
       v.wasFar = Boolean(far);
       const group = far ? v.renderFar : v.renderNear;

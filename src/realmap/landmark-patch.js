@@ -15,6 +15,11 @@ export const LANDMARK_SPECS = [
   { n: 'Udyog Bhavan', x: -400.1, z: 875, floors: 7, paint: 0xdccaa2 },
   { n: 'Srikrishna Science Centre', x: -410.6, z: 108.7, floors: 4, paint: 0xd8c39a, r: 12 },
 ];
+// The main historic block is the only long footprint at this centre. The annexes keep their own geometry.
+function isCourtMain(x, z, span) {
+  return Math.hypot(x + 1224, z + 1486) < 22 && span > 180;
+}
+
 // open ground the survey covered with a footprint: the Gandhi statue's plinth; the Karuna Stupa's podium at
 // Buddha Smriti Park (cityside.js builds the stupa itself)
 export const LANDMARK_CLEAR = [{ x: -137.1, z: 253.5, r: 14 }, { x: -1482, z: -401, r: 40 }];
@@ -38,8 +43,32 @@ const inside = (pts, x, z) => {
 };
 const srgbToLinear = (c) => (c <= 0.04045 ? c / 12.92 : Math.pow((c + 0.055) / 1.055, 2.4));
 
+// Use the same surveyed park boundary for the wall, detailed footprints and skyline.
+export function maidanOutline(land) {
+  const C0 = { x: -300, z: 508 }, cell = land.cell;
+  const cls = land.classAt(C0.x, C0.z); if (cls !== 4 && cls !== 5) return [];
+  const seen = new Set(), stack = [[0, 0]], rows = new Map();
+  while (stack.length && seen.size < 12000) {
+    const [i, j] = stack.pop(), k = i * 4096 + j; if (seen.has(k)) continue;
+    const c = land.classAt(C0.x + i * cell, C0.z + j * cell); if (c !== 4 && c !== 5) continue;
+    seen.add(k);
+    const r = rows.get(i) || [1e9, -1e9]; r[0] = Math.min(r[0], j); r[1] = Math.max(r[1], j); rows.set(i, r);
+    if (Math.abs(i) < 60 && Math.abs(j) < 60) stack.push([i + 1, j], [i - 1, j], [i, j + 1], [i, j - 1]);
+  }
+  const is = [...rows.keys()].sort((a, b) => a - b); if (is.length < 8) return [];
+  // outline: west edge going north, east edge coming back (smoothed)
+  const left = [], right = [];
+  for (const i of is) { const [a, b] = rows.get(i); left.push([C0.x + i * cell, C0.z + (a - 0.5) * cell]); right.push([C0.x + i * cell, C0.z + (b + 0.5) * cell]); }
+  const smooth = (l) => l.map((p, k) => { let s = 0, n = 0; for (let d = -3; d <= 3; d++) { const q = l[k + d]; if (q) { s += q[1]; n++; } } return [p[0], s / n]; });
+  return [...smooth(left), ...smooth(right).reverse()];
+}
+
+function maidanContains(ring, x, z) {
+  return x > -590 && x < -65 && z > 220 && z < 820 && inside(ring, x, z);
+}
+
 // Mutates `list` in place (removals splice). Returns the number of records touched.
-export function patchLandmarks(list) {
+export function patchLandmarks(list, maidan, courtModel = false) {
   let n = 0;
   const hits = [];
   for (const L of LANDMARK_SPECS) {
@@ -63,13 +92,17 @@ export function patchLandmarks(list) {
     const s = b.spec ||= {}, floors = Z.floors ?? Math.max(1, Math.min(Z.maxFloors, s.floors || Math.round((b.h - PLINTH) / FH)));
     Object.assign(s, { floors, kind: Z.kind || 'inst', paint: Z.paint, parapet: 1, unfinished: false, top: PLINTH + floors * FH });
     b.h = s.top; b.landmark = Z.n;
+    if (courtModel && Z.n === 'Patna High Court') {
+      const xs = b.pts.map(p => p[0]);
+      if (isCourtMain(cx, cz, Math.max(...xs) - Math.min(...xs))) b.visualReplacement = b.noDetail = true;
+    }
     if (b.color) b.color = [(Z.paint >> 16) & 255, (Z.paint >> 8) & 255, Z.paint & 255].map((v) => srgbToLinear(v / 255));
     n++;
   }
   for (let i = list.length - 1; i >= 0; i--) {
     const b = list[i]; if (b.landmark) continue;
     const [cx, cz] = centroid(b.pts);
-    const clear = LANDMARK_CLEAR.some((c) => Math.hypot(cx - c.x, cz - c.z) < c.r)
+    const clear = maidanContains(maidan, cx, cz) || LANDMARK_CLEAR.some((c) => Math.hypot(cx - c.x, cz - c.z) < c.r)
       || hits.some(([h, L]) => L.clearInside && inside(h.pts, cx, cz));
     if (clear) { list.splice(i, 1); n++; }
   }
@@ -78,10 +111,11 @@ export function patchLandmarks(list) {
 
 // The far skyline's packed bounds (district-overview.js: int32 [x0, z0, x1, z1, h] in decimetres + a tile key,
 // stride 6): raise the landmark boxes to the same height.
-export function patchOverview(bounds) {
+export function patchOverview(bounds, maidan, courtModel = false) {
   for (let i = 0; i + 5 < bounds.length; i += 6) {
     const cx = (bounds[i] + bounds[i + 2]) / 20, cz = (bounds[i + 1] + bounds[i + 3]) / 20;
     for (const L of LANDMARK_SPECS) if (Math.hypot(cx - L.x, cz - L.z) < 8) bounds[i + 4] = Math.round((PLINTH + L.floors * FH) * 10);
-    for (const c of LANDMARK_CLEAR) if (Math.hypot(cx - c.x, cz - c.z) < c.r) bounds[i + 4] = 0;
+    if (courtModel && isCourtMain(cx, cz, (bounds[i + 2] - bounds[i]) / 10)) bounds[i + 4] = -1;
+    if (maidanContains(maidan, cx, cz) || LANDMARK_CLEAR.some(c => Math.hypot(cx - c.x, cz - c.z) < c.r)) bounds[i + 4] = 0;
   }
 }

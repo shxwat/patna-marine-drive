@@ -10,6 +10,7 @@
 // All of it is shader work on the existing batched meshes: no extra draw calls except the road studs.
 import * as THREE from 'three';
 import { A } from '../assets.js';
+import { lampSurface } from './batch.js';
 import { WU, WET_DECL, WET_GLSL } from '../env/wet.js';   // [wet] shared weather uniforms (src/env/wet.js)
 
 // ---------------------------------------------------------------- shared GLSL
@@ -79,12 +80,12 @@ const T = () => A.tex.rx || {};
 // mode 'plain': any other blacktop (pads, links): texture, macro, polish-free
 export function asphaltLook(opts = {}) {
   const { mode = 'gp', wet = { value: 0 }, low = false, base = {} } = opts;
-  const t = T();
-  const mat = new THREE.MeshStandardMaterial({ roughness: 0.9, metalness: 0, vertexColors: mode !== 'gp', ...base });
+  const { asphalt: pbr, macro } = T();
+  const mat = new THREE.MeshStandardMaterial({ roughness: 0.82, metalness: 0.04, envMapIntensity: 1.0, vertexColors: mode !== 'gp', ...base });
   const junctions = Array.from({ length: 24 }, () => new THREE.Vector4(0, 0, 0, 0));
   const u = {
-    rxAD: { value: t.asphalt.map }, rxAN: { value: t.asphalt.nor }, rxAR: { value: t.asphalt.rough },
-    rxMD: { value: t.macro.map }, rxMN: { value: t.macro.nor }, rxSD: { value: A.tex.sand.map },
+    rxAD: { value: pbr.map }, rxAN: { value: pbr.nor }, rxAR: { value: pbr.rough },
+    rxSD: { value: A.tex.sand.map }, rxMD: { value: macro.map },
     rxWet: WU.uWetW, rxJ: { value: junctions }, rxDrift: { value: new THREE.Vector4(0, 0, 0, 0) },
   };
   mat.userData.junctions = junctions; mat.userData.drift = u.rxDrift.value;   // drift = (x, z, radius, strength)
@@ -93,159 +94,124 @@ export function asphaltLook(opts = {}) {
     // [wet] reflective when wet (screen-effects.js WET_MASK), mirror in puddles; only the road top, never a face turned from the sky
     last: 'gl_FragColor.a = normalize(rxWN).y > .7 ? 2.0 + wPud : 1.0;',
     uniforms: { ...u, ...WU },
-    decl: `uniform sampler2D rxAD, rxAN, rxAR, rxMD, rxMN, rxSD; uniform float rxWet; uniform vec4 rxJ[24]; uniform vec4 rxDrift;
+    decl: `uniform sampler2D rxAD, rxAN, rxAR, rxSD, rxMD; uniform float rxWet; uniform vec4 rxJ[24]; uniform vec4 rxDrift;
       ${WET_DECL}
       ${WET_GLSL}
       #define RX_MODE ${M}
       #define RX_LOW ${low ? 1 : 0}`,
     color: /* glsl */`
       float rxDist = length(vViewPosition);
-      vec2 P = rxPW.xz, wp = mod(P, 192.);
-      vec2 tuv = wp / 3.2, tuv2 = vec2(tuv.y, -tuv.x) + vec2(.37, .71);
-      float bl = smoothstep(.3, .7, rxN(P * .045));
-      vec3 ad = mix(texture2D(rxAD, tuv).rgb, texture2D(rxAD, tuv2).rgb, bl) / vec3(.055, .045, .036);
-      ad = mix(vec3(dot(ad, vec3(.3, .59, .11))), ad, .35);                 // grey aggregate, a little warmth
-      vec3 md = texture2D(rxMD, wp / 48.).rgb;
-      float mac = clamp(dot(md, vec3(.3, .59, .11)) / .128, .55, 1.6);
-      float lo = rxF(P * .011), mid = rxN(P * .19);
-      // sun-bleached dusty Bihar blacktop
-      vec3 col = ad * vec3(.073, .071, .067) * mix(.82, 1.18, lo) * mix(.93, 1.07, mid) * mix(1., mac, .45);
+      vec2 P = rxPW.xz;
+      vec2 tuv = P / 1.96;
+      vec3 ad = texture2D(rxAD, tuv).rgb;
+      float macroTone = dot(texture2D(rxMD, P / 43.).rgb, vec3(.25, .65, .10));
+      // The close scan supplies aggregate and the aerial scan supplies cured patches and tyre wear.
+      vec3 col = mix(vec3(dot(ad, vec3(.25, .65, .10))), ad, .43);
+      col *= mix(.75, 1.21, smoothstep(.06, .23, macroTone));
+      float deckJoint = 0.;
       float A = 0., Wd = 11., S = 0., trk = 0., laneC = 9., paintY = 0., paintW = 0., sandA = 0., dustF = 0., ao = 1.;
-      float patchM = 0., patchE = 0., crack = 0., oil = 0., hgt = 0.;
+      float oil = 0., wearF = .5;
       #if RX_MODE > 0
         #if RX_MODE == 1
           A = rxUV.x * 11.; Wd = 11.; S = rxUV.y * 24.;
         #else
           float e = vColor.r * 16.; A = rxUV.x + e; Wd = 2. * e; S = rxUV.y;
         #endif
-        float fa = fwidth(A), fs = fwidth(S), far = smoothstep(60., 220., rxDist);
-        // ---- lanes and wheel paths
+        float fa = fwidth(A), fs = fwidth(S), far = smoothstep(70., 240., rxDist);
+        // ---- lanes and subtle wheel-path darkening (no white longitudinal stripe artifacts)
         #if RX_MODE == 1
-          for (int k = 0; k < 4; k++) { float c = k == 0 ? 1.27 : k == 1 ? 2.83 : k == 2 ? 4.97 : 6.53; trk = max(trk, exp(-pow((A - c) / .36, 2.))); }
-          laneC = min(abs(A - 2.05), abs(A - 5.75));
+          laneC = abs(mod(A - .20, 3.7) - 1.85);
+          trk = exp(-pow((laneC - .72) / .42, 2.)) * step(.6, A) * step(A, 7.2);
         #else
           float nl = max(1., floor(vColor.b * 8. + .5)), lw = (Wd - .8) / nl, loc = mod(A - .4, lw) - lw * .5;
-          trk = exp(-pow((abs(loc) - .78) / .36, 2.)); laneC = abs(loc);
+          laneC = abs(loc);
+          trk = exp(-pow(laneC / .75, 2.)) * step(.45, A) * step(A, Wd - .45);
+          deckJoint = rxCov(mod(S + 15., 30.) - 15., .065, fs);
         #endif
-        trk *= mix(.45, 1., rxN(vec2(A * .7, S * .045)));
-        // ---- junctions nearby (oil, rubber, grime)
+        // ---- junctions nearby (subtle oil/rubber darkening)
         float jn = 0.;
-        for (int k = 0; k < 24; k++) { vec4 j = rxJ[k]; if (j.w <= 0.) break; float d = length(P - j.xy); jn = max(jn, 1. - smoothstep(j.z * .35, j.z, d)); }
-        oil = smoothstep(.6, .82, rxN(vec2(A * 3.1, S * .85))) * exp(-pow(laneC / .34, 2.)) * (.3 + .7 * jn) * (1. - far * .6);
-        oil = max(oil, smoothstep(.7, .9, rxN(P * 1.3 + 7.)) * jn * .6);
-        // ---- patch repairs (rectangular cut-and-fill, per lane cell)
-        vec2 pc = vec2(floor(S / 13.), floor(A / 3.7));
-        float ph = rxH(pc + 3.7);
-        if (ph > .78) {
-          float h2 = rxH(pc + 9.1), h3 = rxH(pc + 1.3);
-          vec2 o = vec2(pc.x * 13. + .8 + h2 * 5., pc.y * 3.7 + .25 + h3 * .9), sz = vec2(2. + h3 * 5., 1.2 + h2 * 1.8);
-          vec2 q = vec2(S, A) - o, dd = min(q, sz - q);
-          float din = min(dd.x, dd.y) + (rxN(vec2(S, A) * 2.3) - .5) * .06;
-          patchM = smoothstep(-.015, .015, din); patchE = rxCov(din, .025, max(fa, fs) + .004);
-          hgt += patchM * .004;
+        if (rxDist < 120.) {
+          for (int k = 0; k < 24; k++) { vec4 j = rxJ[k]; if (j.w <= 0.) break; float d = length(P - j.xy); jn = max(jn, 1. - smoothstep(j.z * .35, j.z, d)); }
+          oil = smoothstep(.62, .85, rxN(vec2(A * 2.5, S * .7))) * exp(-pow(laneC / .40, 2.)) * (.2 + .5 * jn) * (1. - far);
         }
-        // ---- cracks: sealed construction joints, transverse shrinkage cracks, alligator crazing in the wheel paths
-        float cw = max(fa, fs) + .002;
-        float j1 = A - 3.9 - (rxN(vec2(S * .31, 1.)) - .5) * .22, j2 = A - 7.6 - (rxN(vec2(S * .27, 4.)) - .5) * .2;
-        float seal = smoothstep(.42, .58, rxN(vec2(S * .06, 5.)));
-        crack = max(rxCov(j1, .003 + .012 * seal, cw), rxCov(j2, .003 + .01 * seal, cw) * .8) * smoothstep(.45, .62, rxN(vec2(S * .07, 9.))) * mix(.5, 1., seal);
-        float tc = floor(S / 17.), th = rxH(vec2(tc, 7.));
-        if (th > .5) {
-          float s0 = tc * 17. + 2. + th * 12., d = S - s0 - (rxN(vec2(A * .55, s0)) - .5) * .7;
-          float span = smoothstep(0., .4, A - th * 4.) * smoothstep(0., .4, (2. + th * 9.) - A);
-          crack = max(crack, rxCov(d, .005 + .012 * step(.75, th), cw) * span);
-        }
-        #if RX_LOW == 0
-        if (trk > .3 && rxDist < 120.) {
-          vec2 cq = vec2(A, S) * vec2(3.4, 2.2); cq += (vec2(rxN(cq * .7), rxN(cq * .7 + 9.)) - .5) * 1.1;
-          vec2 cid; float ce = rxCell(cq, cid);
-          float am = smoothstep(.72, .86, rxN(vec2(A * .35, S * .05) + 3.)) * smoothstep(.4, .8, trk) * step(.25, rxH(cid));
-          crack = max(crack, rxCov(ce, .018, fwidth(ce) + .01) * am * .7 * (1. - smoothstep(50., 110., rxDist)));
-        }
-        #endif
-        hgt -= crack * .004;
-        // ---- markings: thermoplastic, ragged edges, worn through in the wheel paths and here and there
-        float en = (rxN(vec2(A * 24., S * 3.7)) - .5) * .035;
+        // ---- crisp road markings: white dashed lane dividers + solid yellow edge lines
+        float en = (rxN(vec2(A * 24., S * 3.7)) - .5) * .012;
         #if RX_MODE == 1
-          float dsh = mix(rxCov(mod(S, 9.) - 1.5, 1.5, fs), .333, smoothstep(2., 6., fs));
-          paintY = rxCov(A - .27 + en, .075, fa);
-          paintW = max(rxCov(A - 7.68 + en, .075, fa), rxCov(A - 3.9 + en, .075, fa) * dsh);
+          float dsh = mix(rxCov(mod(S, 9.) - 1.8, 1.8, fs), .4, smoothstep(2., 6., fs));
+          paintY = max(rxCov(A - .27 + en, .075, fa), rxCov(A - 7.68 + en, .075, fa));
+          paintW = max(rxCov(A - 10.62 + en, .075, fa), rxCov(A - 3.9 + en, .075, fa) * dsh);
         #else
-          paintW = max(rxCov(A - .3 + en, .07, fa), rxCov(A - (Wd - .3) + en, .07, fa));
-          if (vColor.g > .5) paintY = max(rxCov(A - (Wd * .5 - .13) + en, .05, fa), rxCov(A - (Wd * .5 + .13) + en, .05, fa));
-          else if (nl > 1.5) { float dsh = mix(rxCov(mod(S, 9.) - 1.5, 1.5, fs), .333, smoothstep(2., 6., fs)); float b = mod(A - .4 + lw * .5, lw) - lw * .5; paintW = max(paintW, rxCov(b + en, .07, fa) * dsh * step(.6, A) * step(A, Wd - .6)); }
+          paintY = max(rxCov(A - .30 + en, .07, fa), rxCov(A - (Wd - .30) + en, .07, fa));
+          if (vColor.g > .5) {
+            paintY = max(paintY, max(rxCov(A - (Wd * .5 - .12) + en, .05, fa), rxCov(A - (Wd * .5 + .12) + en, .05, fa)));
+          }
+          if (nl > 1.5) {
+            float dsh = mix(rxCov(mod(S, 9.) - 1.8, 1.8, fs), .4, smoothstep(2., 6., fs));
+            float b = mod(A - .4 + lw * .5, lw) - lw * .5;
+            float centerMask = vColor.g > .5 ? smoothstep(.35, .6, abs(A - Wd * .5)) : 1.;
+            paintW = max(paintW, rxCov(b + en, .07, fa) * dsh * step(.6, A) * step(A, Wd - .6) * centerMask);
+          }
         #endif
-        float wearF = rxF(vec2(A * 3.5, S * .8)), chip = step(.8, rxN(vec2(A * 38., S * 11.)));
-        float keep = (1. - smoothstep(.55, .78, wearF) * .8) * (1. - chip * (1. - far) * .9) * (1. - trk * .35);
+        wearF = rxN(vec2(A * 3.5, S * .8));
+        float keep = 1. - smoothstep(.57, .88, wearF) * .34;
         paintW *= keep; paintY *= keep;
-        hgt += max(paintW, paintY) * .003;
-        // ---- sand and dust drifting in from the edges, cleared by tyres
+        // ---- kerb-side sand & AO (only on at-grade Ganga Path, never pale streaks on flyovers)
         #if RX_MODE == 1
-          float dz = rxDrift.w * (1. - smoothstep(rxDrift.z * .6, rxDrift.z, length(P - rxDrift.xy)));   // the windblown Digha stretch
-          float sw = .2 + (2.2 + dz * 1.) * pow(max(0., rxN(vec2(S * .011, 3.)) * 1.5 - .55 + dz * .12), 1.4);
-          float fing = rxF(vec2(A * 1.2, S * .2));
-          sandA = smoothstep(Wd - sw - .6, Wd - sw + .5, A + (fing - .5) * 1.8) * (1. - trk * .75);
-          sandA = max(sandA, smoothstep(.55, 0., A + (fing - .5) * .5) * .7);
-          dustF = smoothstep(Wd - sw - 3.5, Wd - sw, A) * .55 + smoothstep(1.5, 0., A) * .45;
-          ao = mix(.38, 1., smoothstep(0., .6, Wd - A)) * mix(.62, 1., smoothstep(0., .3, A));
+          float dz = rxDrift.w * (1. - smoothstep(rxDrift.z * .6, rxDrift.z, length(P - rxDrift.xy)));
+          float sw = .15 + (1.6 + dz * .8) * pow(max(0., rxN(vec2(S * .011, 3.)) * 1.4 - .6 + dz * .1), 1.4);
+          float fing = rxN(vec2(A * 1.2, S * .2));
+          sandA = smoothstep(Wd - sw - .5, Wd - sw + .5, A + (fing - .5) * 1.5) * (1. - trk * .75) * .65;
+          dustF = smoothstep(Wd - sw - 2.2, Wd - sw, A) * .3 + smoothstep(.9, 0., A) * .2;
+          ao = mix(.55, 1., smoothstep(0., .5, Wd - A)) * mix(.7, 1., smoothstep(0., .25, A));
         #else
           float edge = min(A, Wd - A);
-          sandA = smoothstep(.35, 0., edge + (rxF(vec2(A, S * .3)) - .5) * .5) * .6;
-          dustF = smoothstep(1.4, 0., edge) * .5;
-          ao = mix(.4, 1., smoothstep(0., .55, edge));
+          ao = mix(.58, 1., smoothstep(0., .45, edge));
         #endif
       #else
         trk = 0.;
       #endif
-      // ---- compose
-      col *= 1. - trk * .26;
-      col = mix(col, col * vec3(.64, .64, .66), patchM);
-      col = mix(col, vec3(.016), patchE * .8);
-      col = mix(col, vec3(.017, .016, .015), crack * .85);
-      col = mix(col, vec3(.022, .02, .018), oil * .7);
-      vec3 dustC = vec3(.26, .225, .18);
-      col = mix(col, dustC * (.85 + .3 * mid), dustF * .38);
-      float dirtyP = .35 + .4 * rxN(P * .3);
-      vec3 wpaint = mix(vec3(.62, .61, .56), vec3(.5, .45, .37), dirtyP * .55);
-      vec3 ypaint = mix(vec3(.52, .35, .07), vec3(.42, .34, .22), .35 + dirtyP * .3);
-      col = mix(col, wpaint * (.9 + .2 * mid), paintW);
-      col = mix(col, ypaint * (.9 + .2 * mid), paintY);
-      vec3 sandC = texture2D(rxSD, wp / 2.2).rgb / vec3(.225, .171, .108) * vec3(.40, .285, .16);
-      col = mix(col, sandC, sandA);
-      col *= mix(.8, 1., ao);
-      // [wet] a film of water darkens the blacktop (sand and dust darken too, less); standing water collects
-      // in the gutters by the kerb and median, in the wheel ruts and in low spots, never on the crown
-      col *= 1. - rxWet * mix(.42, .3, sandA);
+      // ---- compose cleanly
+      col *= 1. - trk * .18;
+      col = mix(col, col * .68, oil * .55);
+      vec3 dustC = vec3(.22, .19, .15);
+      col = mix(col, dustC, dustF * .45);
+      vec3 wpaint = mix(vec3(.54, .54, .52), vec3(.78, .79, .77), wearF);
+      vec3 ypaint = vec3(.72, .48, .04);
+      col = mix(col, wpaint, paintW);
+      col = mix(col, ypaint, paintY);
+      if (sandA > .001) {
+        vec3 sandC = texture2D(rxSD, P / 2.2).rgb / vec3(.225, .171, .108) * vec3(.38, .27, .15);
+        col = mix(col, sandC, sandA);
+      }
+      col *= mix(.76, 1., ao) * (1. - deckJoint * .36);
+      // [wet] water darkens tarmac and collects in gutters & ruts
+      col *= 1. - rxWet * mix(.38, .25, sandA);
       float wLow = -.08, wPud = 0., wHalo = 0.;
       #if RX_MODE == 1
         wLow = smoothstep(1.7, 0., Wd - A) * .5 + smoothstep(.9, 0., A) * .3 + trk * .2 - max(paintW, paintY) * .12 - .1;
       #elif RX_MODE == 2
         wLow = smoothstep(1.4, 0., min(A, Wd - A)) * .42 + trk * .2 - .1;
       #endif
-      wLow += patchE * .25 + crack * .15;
       if (uWetP > .02) wetPuddle(P, wLow, wPud, wHalo);
       wPud *= 1. - smoothstep(.2, .9, sandA) * .7;
-      col *= 1. - wHalo * .18;
-      col = mix(col, col * .32, wPud);
+      col *= 1. - wHalo * .16;
+      col = mix(col, col * .35, wPud);
       diffuseColor.rgb = col;
     `,
     rough: /* glsl */`
-      { float rr = mix(texture2D(rxAR, tuv).r, texture2D(rxAR, tuv2).r, bl);
-        float r = .9 + (rr - .8) * .5 - trk * .12 + patchM * -.04 - oil * .3;
-        r = mix(r, .62, max(paintW, paintY)); r = mix(r, 1., max(sandA, dustF * .5));
-        roughnessFactor = mix(clamp(r, .3, 1.), mix(.24, .55, sandA), rxWet);
-        roughnessFactor = mix(roughnessFactor, roughnessFactor * .6, wHalo);
+      { float rr = texture2D(rxAR, tuv).r;
+        float r = rr - trk * .12 - oil * .2;
+        r = mix(r, .48, max(paintW, paintY)); r = mix(r, .96, max(sandA, dustF * .4));
+        roughnessFactor = mix(clamp(r, .32, 1.), mix(.22, .52, sandA), rxWet);
+        roughnessFactor = mix(roughnessFactor, roughnessFactor * .58, wHalo);
         roughnessFactor = mix(roughnessFactor, .04, wPud); }
     `,
     normal: /* glsl */`
-      { vec3 tn = mix(texture2D(rxAN, tuv).xyz, texture2D(rxAN, vec2(-tuv2.y, tuv2.x)).xyz, bl) * 2. - 1.;
-        vec3 mn = texture2D(rxMN, wp / 48.).xyz * 2. - 1.;
-        float ns = .55 * (1. - trk * .5) * (1. - max(paintW, paintY) * .6) * (1. - sandA * .7) * (1. - smoothstep(40., 160., rxDist) * .6);
-        vec3 wn = normalize(vec3(tn.x * ns + mn.x * .25, 1., -tn.y * ns - mn.y * .25));
+      { vec3 tn = texture2D(rxAN, tuv).xyz * 2. - 1.;
+        float ns = .5 * (1. - trk * .35) * (1. - max(paintW, paintY) * .55) * (1. - sandA * .6) * (1. - smoothstep(40., 160., rxDist) * .6);
+        vec3 wn = normalize(vec3(tn.x * ns, 1., -tn.y * ns));
         vec3 up = normalize((viewMatrix * vec4(0., 1., 0., 0.)).xyz);
         normal = normalize(normal + (normalize((viewMatrix * vec4(wn, 0.)).xyz) - up));
-        normal = rxBump(-vViewPosition, normal, hgt);
-        // [wet] puddles are flat water: rain rings close up, a shiver in the wind
         if (wPud > 0.) {
           vec2 wS = wetPuddleSlope(P, rxDist);
           normal = normalize(mix(normal, normalize((viewMatrix * vec4(normalize(vec3(wS.x, 1., wS.y)), 0.)).xyz), wPud));
@@ -255,81 +221,72 @@ export function asphaltLook(opts = {}) {
       reflectedLight.indirectDiffuse *= ao; reflectedLight.indirectSpecular *= ao;
     `,
   });
-  return mat;
+  return lampSurface(mat, 'rxPW');
 }
 
 // ---------------------------------------------------------------- concrete
-// uv flags on a quad: x = 1 → y is the height above the road (grimy base); x = 2 / 3 → painted kerb stripes,
-// black-and-yellow / black-and-white, y = distance along (m). Anything else: plain weathered concrete.
+// Clean architectural grey concrete (#8c9096) with subtle formwork panel lines, bevelled appearance,
+// and black-and-yellow crash barrier stripes/chevrons along ramps.
 export function concreteLook(base = {}, { formwork = 1, tint = 1 } = {}) {
-  const t = T();
-  const mat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.9, metalness: 0, ...base });
-  inject(mat, 'concrete', {
-    uniforms: { rxCD: { value: t.concrete.map }, rxCN: { value: t.concrete.nor }, rxCR: { value: t.concrete.rough }, uWetW: WU.uWetW },
+  const pbr = T().concrete;
+  const mat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.84, metalness: 0.02, envMapIntensity: 0.72, ...base });
+  inject(mat, 'concrete2', {
+    uniforms: { rxCD: { value: pbr.map }, rxCN: { value: pbr.nor }, rxCR: { value: pbr.rough }, uWetW: WU.uWetW },
     decl: `uniform sampler2D rxCD, rxCN, rxCR; uniform float uWetW;`,
     color: /* glsl */`
       vec3 cn = normalize(rxWN), an = abs(cn);
       int ax = an.y > max(an.x, an.z) ? 1 : an.x > an.z ? 0 : 2;
       vec2 cu = ax == 1 ? rxPW.xz : ax == 0 ? rxPW.zy : rxPW.xy;
       float hz = ax == 0 ? rxPW.z : rxPW.x;
-      vec2 ctuv = mod(cu, 160.) / 2.6;
-      vec3 cd = texture2D(rxCD, ctuv).rgb / vec3(.267, .235, .162);
-      cd = mix(vec3(dot(cd, vec3(.3, .59, .11))), cd, .45);
+      vec2 ctuv = cu / 2.71;
+      vec3 cd = texture2D(rxCD, ctuv).rgb;
+      float castTone = dot(cd, vec3(.25, .65, .10)) / .235;
       float rxDist = length(vViewPosition);
-      vec3 col = diffuseColor.rgb * ${(1.12 * tint).toFixed(3)} * mix(vec3(1.), cd, .85);
-      col *= mix(.84, 1.1, rxF(rxPW.xz * .045 + rxPW.y * .08));
+      // Clean architectural concrete (#8c9096 baseline modulated gently by vertex tint & micro-grain)
+      vec3 baseGray = mix(vec3(.263, .279, .305), diffuseColor.rgb, .35) * ${tint.toFixed(3)};
+      vec3 col = baseGray * mix(.82, castTone, .86);
       float vert = 1. - smoothstep(.5, .8, an.y);
-      // formwork: lift lines every 1.2 m, panel joints every 2.4 m, tie holes
+      // Subtle architectural formwork panel lines & expansion joints
       float fy = fwidth(rxPW.y) + .002, fh = fwidth(hz) + .002;
       float form = max(rxCov(mod(rxPW.y + .6, 1.2) - .6, .005, fy), rxCov(mod(hz + 1.2, 2.4) - 1.2, .005, fh)) * vert * ${formwork.toFixed(2)};
-      vec2 tq = vec2(mod(hz + .6, 1.2) - .6, mod(rxPW.y, 1.2) - .3);
-      float hole = (1. - smoothstep(.012, .02, length(tq))) * vert * ${formwork.toFixed(2)} * (1. - smoothstep(30., 60., rxDist));
-      col *= 1. - form * .3 - hole * .45;
-      // rain streaks running down the vertical faces
-      float st = rxN(vec2(hz * 5.5, rxPW.y * .3)) * rxN(vec2(hz * 1.1 + 4., rxPW.y * .1));
-      float streak = smoothstep(.22, .55, st) * vert;
-      col = mix(col, col * vec3(.74, .71, .66), streak * .55);
-      // dust settled on the upward faces
-      float upF = smoothstep(.35, .85, cn.y);
-      vec3 dustC = vec3(.40, .35, .27) * (.9 + .2 * rxN(rxPW.xz * 3.));
-      col = mix(col, dustC, upF * (.35 + .35 * rxN(rxPW.xz * .6)));
-      // grimy base where it meets the road
-      float baseG = rxUV.x > .5 && rxUV.x < 1.5 ? 1. - smoothstep(0., .4 + .15 * rxN(vec2(hz * 2., 1.)), rxUV.y) : 0.;
-      col = mix(col, col * vec3(.5, .47, .42), baseG * .85);
-      // chipped spots, lighter fresh aggregate
-      float chipC = smoothstep(.84, .9, rxN(cu * 9.)) * (1. - upF) * (1. - smoothstep(20., 50., rxDist));
-      col = mix(col, col * 1.25 + .02, chipC * .7);
-      // painted kerb stripes
+      float soffit = smoothstep(.65, .95, -cn.y);
+      vec2 panels = abs(mod(cu + vec2(2.0, 1.2), vec2(4.0, 2.4)) - vec2(2.0, 1.2));
+      float seams = rxCov(min(panels.x, panels.y), .035, max(fwidth(cu.x), fwidth(cu.y)) + .001);
+      col *= 1. - form * .15 - soffit * seams * .22;
+      // Subtle grounded base contact darkening (0..0.38m) without muddy streaks
+      float baseG = rxUV.x > .5 && rxUV.x < 1.5 ? 1. - smoothstep(0., .38, rxUV.y) : 0.;
+      col *= 1. - baseG * .24;
+      float expansion = step(1.8, rxUV.x) * step(rxUV.x, 3.5)
+        * rxCov(mod(rxUV.y + 15., 30.) - 15., .065, fwidth(rxUV.y));
+      // Crisp painted black-and-yellow crash barrier stripes (uv.x ~ 2) and ramp chevrons (uv.x ~ 3)
       float paintK = 0.;
-      if (rxUV.x > 1.5) {
-        float k = rxCov(mod(rxUV.y, 2.) - .5, .5, fwidth(rxUV.y) + .002);
-        vec3 pc = vec3(.6, .42, .055);   // black-and-yellow, fresh enough to read at dusk
-        vec3 pk = mix(vec3(.035, .034, .032), pc, k);
-        pk = mix(pk, pk * vec3(.8, .76, .68) + vec3(.035, .03, .02), .35 + .35 * rxN(cu * 1.7));
-        float peel = smoothstep(.66, .8, rxF(cu * vec2(6., 9.))) * (1. - smoothstep(25., 60., rxDist));
-        paintK = 1. - peel * .7;
-        col = mix(col, pk, paintK);
+      if (rxUV.x > 1.5 && rxUV.x < 3.5) {
+        float chevron = rxUV.x > 2.5 ? rxCov(mod(rxUV.y - rxPW.y * .6, 1.6) - .4, .4, fwidth(rxUV.y) + .003)
+                                     : rxCov(mod(rxUV.y, 2.) - .5, .5, fwidth(rxUV.y) + .002);
+        vec3 pc = vec3(.72, .48, .04);
+        vec3 pk = mix(vec3(.028, .028, .030), pc, chevron);
+        paintK = 1.;
+        col = mix(col, pk * mix(.66, 1., castTone), .93);
       }
-      // [wet] rain soaks the concrete: tops darken most, faces in streaks running down from them
-      float cWet = uWetW * (upF + (1. - upF) * (.55 + .45 * smoothstep(.3, .6, st)));
-      col *= 1. - cWet * .34 * (1. - paintK * .5);
-      diffuseColor.rgb = col;
+      float cWet = uWetW * (smoothstep(.35, .85, cn.y) + .45 * vert);
+      col *= 1. - cWet * .28 * (1. - paintK * .4);
+      diffuseColor.rgb = col * (1. - expansion * .36);
     `,
     rough: /* glsl */`
-      roughnessFactor = clamp(.62 + texture2D(rxCR, ctuv).r * .4 + upF * .15 - paintK * .15, .4, 1.);
+      roughnessFactor = mix(texture2D(rxCR, ctuv).r, .48, paintK);
       roughnessFactor = mix(roughnessFactor, roughnessFactor * .55, cWet);
     `,
     normal: /* glsl */`
       { vec3 tn = texture2D(rxCN, ctuv).xyz * 2. - 1.;
-        float ns = .7 * (1. - smoothstep(30., 140., rxDist) * .6);
+        float ns = .55 * (1. - smoothstep(30., 130., rxDist) * .6);
         vec3 wn = ax == 1 ? vec3(tn.x * ns, 1. * sign(cn.y), -tn.y * ns) : ax == 0 ? vec3(sign(cn.x), tn.y * ns, tn.x * ns) : vec3(tn.x * ns, tn.y * ns, sign(cn.z));
         wn = normalize(wn + cn * .001);
         vec3 gv = normalize((viewMatrix * vec4(cn, 0.)).xyz);
         normal = normalize(normal + (normalize((viewMatrix * vec4(wn, 0.)).xyz) - gv));
-        normal = rxBump(-vViewPosition, normal, -form * .004 - hole * .01); }
+        normal = rxBump(-vViewPosition, normal, -form * .003); }
     `,
     ao: /* glsl */`
-      reflectedLight.indirectDiffuse *= 1. - baseG * .45 - form * .2;
+      reflectedLight.indirectDiffuse *= 1. - baseG * .25 - form * .12;
     `,
   });
   return mat;
@@ -368,48 +325,41 @@ export function medianLook(base = {}) {
 
 // ---------------------------------------------------------------- promenade pavers
 // uv = (s / 2.4, u / 2.4): 60 cm granite slabs, staggered rows, dirt in the joints, rocked slabs, stains
-export function paverLook(base = {}) {
-  const t = T();
-  const mat = new THREE.MeshStandardMaterial({ roughness: 0.8, metalness: 0, ...base });
-  inject(mat, 'pavers', {
-    uniforms: { rxCD: { value: t.concrete.map }, rxCN: { value: t.concrete.nor }, ...WU },
-    decl: 'uniform sampler2D rxCD, rxCN;\n' + WET_DECL + WET_GLSL,
-    last: 'gl_FragColor.a = normalize(rxWN).y > .7 ? 1.75 + wPud * 1.25 : 1.0;',   // [wet] glossy when wet, a mirror in the puddles
+export function paverLook(base = {}, { plaza = false } = {}) {
+  const pbr = A.tex.pavers;
+  const mat = new THREE.MeshStandardMaterial({ roughness: .81, metalness: 0, envMapIntensity: .85, ...base });
+  inject(mat, plaza ? 'plazaScan' : 'paverScan', {
+    uniforms: { rxPvD: { value: pbr.map }, rxPvN: { value: pbr.nor }, rxPvR: { value: pbr.rough }, ...WU },
+    decl: 'uniform sampler2D rxPvD, rxPvN, rxPvR;\n' + WET_DECL + WET_GLSL,
+    last: 'gl_FragColor.a = normalize(rxWN).y > .7 ? 1.75 + wPud * 1.25 : 1.0;',
     color: /* glsl */`
-      vec2 q = rxUV * 4.;                                   // slab units (60 cm)
-      q.x += step(1., mod(floor(q.y), 2.)) * .5;           // stagger alternate rows
-      vec2 id = floor(q), f = fract(q);
-      float rxDist = length(vViewPosition), fq = fwidth(q.x) + fwidth(q.y);
-      vec2 ed = min(f, 1. - f); float jd = min(ed.x, ed.y);
-      float joint = (1. - smoothstep(.009 - fq * .5, .009 + fq * .5, jd)) * mix(1., .25, smoothstep(.04, .25, fq));
-      float h = rxH(id), h2 = rxH(id + 7.3);
-      vec2 wp = mod(rxPW.xz, 128.);
-      vec3 gr = texture2D(rxCD, wp / 1.3).rgb / vec3(.267, .235, .162);
-      gr = mix(vec3(dot(gr, vec3(.3, .59, .11))), gr, .3);
-      vec3 col = vec3(.2, .185, .16) * mix(.8, 1.14, h) * mix(vec3(1.), gr, .6);
-      col = mix(col, col * vec3(.78, .72, .64), smoothstep(.55, .8, rxF(rxPW.xz * .5)) * .6);   // stains, foot-worn dirt
-      col = mix(col, col * .7, smoothstep(.7, .95, rxN(rxPW.xz * 2.3 + 5.)) * .5);
-      col = mix(col, vec3(.1, .085, .065), joint * .75);                                       // dirt in the joints
-      col = mix(col, col * .85, (1. - smoothstep(0., .08, jd)) * .4);                            // grime along slab edges
-      // [wet] darker slabs, joints darkest; shallow puddles where rocked slabs dip
-      col *= 1. - uWetW * (.3 + .15 * joint);
+      float rxDist = length(vViewPosition);
+      vec2 puv = rxPW.xz / 1.88;
+      vec3 pv = texture2D(rxPvD, puv).rgb;
+      float stoneTone = dot(pv, vec3(.25, .65, .10));
+      vec3 stone = mix(vec3(stoneTone), pv, .53);
+      float topMask = smoothstep(.15, .85, rxWN.y);
+      vec3 col = mix(diffuseColor.rgb * .65, stone * (1.05 + .65 * diffuseColor.rgb), topMask);
       float wPud = 0., wHalo = 0.;
-      if (uWetP > .02) wetPuddle(rxPW.xz, (h - .5) * .2 + joint * .1 - .12, wPud, wHalo);
-      col *= 1. - wHalo * .15; col = mix(col, col * .45, wPud);
-      diffuseColor.rgb = col;
+      if (uWetP > .02 && topMask > .5) wetPuddle(rxPW.xz, -.09, wPud, wHalo);
+      col *= 1. - uWetW * .3 - wHalo * .14;
+      diffuseColor.rgb = mix(col, col * .48, wPud);
     `,
-    rough: `roughnessFactor = mix(.62 + .2 * rxN(rxPW.xz * 4.), 1., joint);
-      roughnessFactor = mix(roughnessFactor, roughnessFactor * .5, uWetW); roughnessFactor = mix(roughnessFactor, .05, wPud);`,
+    rough: 'roughnessFactor = mix(mix(texture2D(rxPvR, puv).r, .84, 1. - topMask), .42, uWetW); roughnessFactor = mix(roughnessFactor, .06, wPud);',
     normal: /* glsl */`
-      { vec3 tn = texture2D(rxCN, wp / 1.3).xyz * 2. - 1.;
-        vec2 tilt = (vec2(h, h2) - .5) * .05;                 // slabs rocked slightly out of plane
-        vec3 wn = normalize(vec3(tn.x * .35 + tilt.x, 1., -tn.y * .35 + tilt.y));
+      if (topMask > .5) {
+        vec3 tn = texture2D(rxPvN, puv).xyz * 2. - 1.;
+        float relief = .82 * (1. - smoothstep(24., 105., rxDist) * .65);
+        vec3 wn = normalize(vec3(tn.x * relief, 1., -tn.y * relief));
         vec3 up = normalize((viewMatrix * vec4(0., 1., 0., 0.)).xyz);
         normal = normalize(normal + (normalize((viewMatrix * vec4(wn, 0.)).xyz) - up));
-        normal = rxBump(-vViewPosition, normal, -joint * .006 * (1. - smoothstep(20., 60., rxDist)));
-        if (wPud > 0.) { vec2 wS = wetPuddleSlope(rxPW.xz, rxDist); normal = normalize(mix(normal, normalize((viewMatrix * vec4(normalize(vec3(wS.x, 1., wS.y)), 0.)).xyz), wPud)); } }
+        if (wPud > 0.) {
+          vec2 slope = wetPuddleSlope(rxPW.xz, rxDist);
+          vec3 water = normalize((viewMatrix * vec4(slope.x, 1., slope.y, 0.)).xyz);
+          normal = normalize(mix(normal, water, wPud));
+        }
+      }
     `,
-    ao: 'reflectedLight.indirectDiffuse *= 1. - joint * .5;',
   });
   return mat;
 }
@@ -523,4 +473,57 @@ export function shrubLook(base = {}) {
     `,
     ao: 'reflectedLight.indirectDiffuse *= mix(.35, 1., hb) * (1. - gap * .5);',
   });
+}
+
+// ---------------------------------------------------------------- urban street & footpath tarmac
+// Applies crisp anisotropic asphalt micro-grain on dark road layers and stone concrete grain on footpaths,
+// replacing the flat featureless dark street strips around Station Road & city blocks (0 extra draw calls).
+export function streetLook({ low = false, base = {} } = {}) {
+  const { asphalt: asp, macro } = T(), conc = A.tex.concrete;
+  const mat = new THREE.MeshStandardMaterial({
+    vertexColors: true, roughness: 0.86, metalness: 0.03, envMapIntensity: 0.92,
+    polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2, ...base,
+  });
+  inject(mat, 'street2' + (low ? 'L' : ''), {
+    last: 'gl_FragColor.a = normalize(rxWN).y > .7 ? 1.85 + wPud : 1.0;',
+    uniforms: { rxAD: { value: asp.map }, rxAN: { value: asp.nor }, rxAR: { value: asp.rough }, rxCD: { value: conc.map }, rxCN: { value: conc.nor }, rxMD: { value: macro.map }, ...WU },
+    decl: `uniform sampler2D rxAD, rxAN, rxAR, rxCD, rxCN, rxMD;\n${WET_DECL}\n${WET_GLSL}`,
+    color: /* glsl */`
+      float rxDist = length(vViewPosition);
+      vec2 P = rxPW.xz, asphaltUV = P / 1.96, footUV = P / 2.6;
+      float lum = dot(diffuseColor.rgb, vec3(.3, .59, .11));
+      // Separate carriageways (lum < 0.09) from dusty edges, lane paint & raised concrete footpaths
+      float isFoot = smoothstep(.07, .17, lum);
+      float isPaint = smoothstep(.42, .62, lum);
+      vec3 aggregate = texture2D(rxAD, asphaltUV).rgb;
+      float macros = dot(texture2D(rxMD, P / 27.).rgb, vec3(.25, .65, .10));
+      vec3 roadCol = mix(vec3(dot(aggregate, vec3(.25, .65, .10))), aggregate, .54)
+        * mix(.85, 1.37, smoothstep(.055, .23, macros));
+      roadCol *= mix(vec3(.92, .94, .98), vec3(1.14, 1.12, 1.08), smoothstep(.022, .055, lum));
+      float dustRim = smoothstep(.035, .078, lum) * (1. - isFoot);
+      roadCol = mix(roadCol, vec3(.22, .20, .17), dustRim * .45);
+      vec3 footCol = texture2D(rxCD, footUV).rgb * 1.22;
+      vec3 col = mix(roadCol, footCol, isFoot);
+      col = mix(col, diffuseColor.rgb * .92, isPaint);
+      float wPud = 0., wHalo = 0.;
+      if (uWetP > .02 && isFoot < .5) wetPuddle(P, -.06 + .08 * rxN(P * .15), wPud, wHalo);
+      col *= 1. - uWetW * mix(.36, .24, isFoot) - wHalo * .14;
+      col = mix(col, col * .38, wPud);
+      diffuseColor.rgb = col;
+    `,
+    rough: /* glsl */`
+      float rr = mix(texture2D(rxAR, asphaltUV).r, .86, isFoot);
+      rr = mix(rr, .48, isPaint);
+      roughnessFactor = mix(rr, rr * .56, uWetW);
+      roughnessFactor = mix(roughnessFactor, .04, wPud);
+    `,
+    normal: low ? '' : /* glsl */`
+      { vec3 tn = mix(texture2D(rxAN, asphaltUV).xyz, texture2D(rxCN, footUV).xyz, isFoot) * 2. - 1.;
+        float ns = .52 * (1. - isPaint * .5) * (1. - smoothstep(35., 140., rxDist) * .65);
+        vec3 wn = normalize(vec3(tn.x * ns, 1., -tn.y * ns));
+        vec3 up = normalize((viewMatrix * vec4(0., 1., 0., 0.)).xyz);
+        normal = normalize(normal + (normalize((viewMatrix * vec4(wn, 0.)).xyz) - up)); }
+    `,
+  });
+  return lampSurface(mat, 'rxPW');
 }

@@ -1,5 +1,5 @@
 // Fixed-bookmark screenshots and metrics, for before/after comparison.
-//   node tools/capture.mjs <outDir> [--only=junction,drive,night,sunset,monsoon] [--ref] [--q=high] [--w=1280] [--h=720]
+//   node tools/capture.mjs <outDir> [--only=junction,drive,night,sunset,monsoon] [--ref] [--q=high] [--car=Swift] [--w=1280] [--h=720]
 // Writes one JPEG per bookmark plus metrics.json. --ref also saves OpenStreetMap and satellite tiles of the
 // same ground box as every top-down junction shot, to check the roads against the real place.
 import fs from 'node:fs';
@@ -8,7 +8,7 @@ import { launch, openPage } from './headless.mjs';
 
 const args = process.argv.slice(2), flag = (name, fallback) => (args.find((a) => a.startsWith('--' + name + '='))?.split('=')[1] ?? fallback);
 const OUT = path.resolve(args.find((a) => !a.startsWith('--')) || 'capture-out');
-const only = flag('only', 'junction,drive,night,sunset,monsoon').split(',');
+const only = flag('only', args.some(arg => arg.startsWith('--at=')) ? '' : 'junction,drive,night,sunset,monsoon').split(',');
 const quality = flag('q', 'high'), W = +flag('w', 1280), H = +flag('h', 720), withRef = args.includes('--ref');
 fs.mkdirSync(OUT, { recursive: true });
 
@@ -25,20 +25,26 @@ const TOP_HEIGHT = 520, TOP_FOV = 50;
 const helpers = () => {
   const g = window.__game;
   window.__hud = (on) => { document.getElementById('hud').style.display = on ? '' : 'none'; };
-  const settle = async (frames) => { for (let i = 0; i < frames; i++) { g.draw(); await new Promise((r) => setTimeout(r, 12)); } };
   // free camera looking at (x, z) from `h` metres away, tilted `tilt` degrees off vertical, north up when tilt = 0
   window.__aerial = async (x, z, h, tilt = 0, heading = 0, frames = 30) => {
     const cam = g.camera, y0 = g.world.heightAt(x, z), t = tilt * Math.PI / 180, hx = Math.cos(heading), hz = Math.sin(heading);
-    Object.assign(g.car, g.world.poseAt(x, z, 1, 0)); g.car.vx = g.car.vz = 0; window.__step(1 / 60, [], false);
-    cam.up.set(tilt ? 0 : hx, tilt ? 1 : 0, tilt ? 0 : hz);
-    cam.position.set(x - hx * Math.sin(t) * h, y0 + Math.cos(t) * h, z - hz * Math.sin(t) * h);
-    cam.lookAt(x, y0, z); cam.fov = 50; cam.updateProjectionMatrix(); cam.updateMatrixWorld();
+    const eyeX = x - hx * Math.sin(t) * h, eyeZ = z - hz * Math.sin(t) * h;
+    g.setSceneryFocus({ x, z, y: y0 });
+    const sky = g.scene.children.find((o) => o.renderOrder === 1000);
     g.freeCamera?.(true);
-    const sky = g.scene.children.find((o) => o.renderOrder === 1000); if (sky) sky.position.copy(cam.position);
-    await settle(frames);
+    for (let i = 0; i < frames + 24; i++) {
+      window.__step(1 / 60, [], false);
+      cam.up.set(tilt ? 0 : hx, tilt ? 1 : 0, tilt ? 0 : hz);
+      cam.position.set(eyeX, y0 + Math.cos(t) * h, eyeZ);
+      cam.lookAt(x, y0, z); cam.fov = 50; cam.updateProjectionMatrix(); cam.updateMatrixWorld();
+      if (sky) sky.position.copy(cam.position);
+      g.draw();
+      await new Promise((resolve) => setTimeout(resolve, 12));
+    }
   };
   // put the car `s` metres along the eastbound carriageway and run the normal camera for a while
   window.__drive = async (s, mode = 0, frames = 60, keys = []) => {
+    g.setSceneryFocus(null);
     const eb = g.world.cws[0], i = Math.max(4, Math.min(eb.n - 5, Math.round(s / (eb.len / eb.n))));
     g.freeCamera?.(false);
     Object.assign(g.car, g.world.poseAt(eb.x[i], eb.z[i], 1, 0)); g.car.vx = g.car.vz = 0; g.car.speed = 0;
@@ -62,8 +68,9 @@ const helpers = () => {
 const { browser, context } = await launch({ width: W, height: H });
 const metrics = { quality, size: [W, H], when: new Date().toISOString() }, problems = [];
 async function load(query) {
-  const started = Date.now(), opened = await openPage(context, `index.html?capture&start=drive&q=${quality}&live=0&${query}`);
-  await opened.page.waitForFunction('window.__step', { timeout: 180000 });
+  const car = encodeURIComponent(flag('car', 'Swift'));
+  const started = Date.now(), opened = await openPage(context, `index.html?capture&start=drive&car=${car}&q=${quality}&live=0&${query}`);
+  await opened.page.waitForFunction('window.__step', null, { timeout: 180000 });
   opened.loadMs = Date.now() - started;
   await opened.page.evaluate(helpers);
   return opened;
@@ -90,7 +97,7 @@ async function reference(page, name, [x, z]) {
 // --at=x,z[,height,tilt,heading][;x,z,...]  ad-hoc aerial views, for looking at one place while fixing it
 const at = process.argv.find((arg) => arg.startsWith('--at='));
 if (at) {
-  const { page } = await load('time=' + (process.argv.find((arg) => arg.startsWith('--time='))?.slice(7) || 'day'));
+  const { page, errors } = await load('time=' + flag('time', 'day') + '&weather=' + flag('weather', 'clear'));
   await page.evaluate(() => window.__hud(false));
   let index = 0;
   for (const view of at.slice(5).split(';')) {
@@ -98,6 +105,7 @@ if (at) {
     await page.evaluate(([x, z, h, tilt, heading]) => window.__aerial(x, z, h, tilt, heading), [x, z, h, tilt, heading]);
     await shot(page, `at-${index++}`);
   }
+  problems.push(...errors);
   await page.close();
   if (args.includes('--ref')) {
     const tiles = await context.newPage(); index = 0;

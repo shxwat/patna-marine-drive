@@ -29,9 +29,9 @@ export function treeTextures() {
 }
 // species: [share, xz scale, y scale, tint]
 const SPECIES = [
-  [0.58, 1, 1, new THREE.Color(0.86, 0.9, 0.8)],        // neem
-  [0.27, 1.22, 0.92, new THREE.Color(0.9, 0.94, 0.78)],  // peepal
-  [0.15, 0.82, 0.95, new THREE.Color(0.84, 0.9, 0.78)],  // young neem (the real eucalyptus is its own tree now, botany.js)
+  [0.58, 1, 1, new THREE.Color(0.88, 0.96, 0.82)],        // neem
+  [0.27, 1.22, 0.92, new THREE.Color(0.92, 1.00, 0.80)],  // peepal
+  [0.15, 0.82, 0.95, new THREE.Color(0.86, 0.95, 0.80)],  // young neem (the real eucalyptus is its own tree now, botany.js)
 ];
 export function pickSpecies(r) { return r < SPECIES[0][0] ? 0 : r < SPECIES[0][0] + SPECIES[1][0] ? 1 : 2; }
 export const speciesTint = (k) => SPECIES[k][3];

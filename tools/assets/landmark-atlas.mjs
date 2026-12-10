@@ -22,7 +22,7 @@ const RECTS = {
     emblem: [0, 1152, 384, 384], led: [512, 1280, 768, 384], gate1: [1280, 1280, 384, 96], resv: [1280, 1376, 384, 96],
     loveP: [1664, 1152, 384, 112], tickets: [1664, 1280, 384, 96], enquiry: [1664, 1376, 384, 96],
     jali: [0, 1664, 384, 384], parking: [1280, 1472, 384, 192], poster: [1664, 1472, 384, 192], arrow: [384, 1664, 384, 160],
-    gold: [1536, 1664, 512, 128],
+    gold: [1536, 1664, 512, 128], mainSign: [384, 1840, 1152, 192],
   },
   temple: {
     bandHi: [0, 0, 2048, 192], name: [0, 192, 1024, 160], hanuman: [1024, 192, 512, 640], flag: [1536, 192, 512, 320],
@@ -166,8 +166,9 @@ function jali(g, w, h) {     // tumbling-block relief of the 2018 tower cladding
 }
 // ---------------- temple
 function templeBand(g, w, h) {
-  g.fillStyle = '#efe4c8'; g.fillRect(0, 0, w, h); g.fillStyle = '#8f1d1d'; g.fillRect(0, 0, w, 14); g.fillRect(0, h - 14, w, 14);
-  fitText(g, 'श्री महावीर हनुमान मन्दिर  ।  राम काज कीन्हें बिनु मोहि कहाँ बिश्राम  ।  जय श्री राम', w / 2, h / 2, 96, DEVA, '#7d1414', w * 0.95);
+  g.fillStyle = '#e5dac7'; g.fillRect(0, 0, w, h); g.fillStyle = '#7e1a16'; g.fillRect(0, 0, w, 12); g.fillRect(0, h - 12, w, 12);
+  g.strokeStyle = '#b48a3e'; g.lineWidth = 4; g.strokeRect(10, 18, w - 20, h - 36);
+  fitText(g, 'महावीर बिनवउँ हनुमाना । राम जासु जस आप बखाना ॥', w / 2, h / 2, 88, DEVA, '#6a1312', w * 0.94);
 }
 function hanuman(g, w, h) {  // framed devotional poster: saffron Hanuman silhouette in a gold arch
   g.fillStyle = '#7d1414'; g.fillRect(0, 0, w, h); g.fillStyle = '#e8c35a'; g.fillRect(14, 14, w - 28, h - 28);
@@ -216,6 +217,12 @@ const out = {};
   clip(g, R.poster, (w, h) => { const gr = g.createLinearGradient(0, 0, w, h); gr.addColorStop(0, '#d8402a'); gr.addColorStop(1, '#f3b33d'); g.fillStyle = gr; g.fillRect(0, 0, w, h); text(g, 'स्वच्छ भारत', w / 2, h * 0.38, 56, DEVA, '#fff'); text(g, 'Swachh Rail · Swachh Bharat', w / 2, h * 0.72, 26, 'Arial', '#fff'); });
   clip(g, R.arrow, (w, h) => board(g, w, h, '#1d6b2e', '#fff', '→  निकास  EXIT', DEVA, 60));
   clip(g, R.gold, (w, h) => { g.fillStyle = '#c99a36'; g.fillRect(0, 0, w, h); });
+  clip(g, R.mainSign, (w, h) => {
+    g.fillStyle = '#260b0f'; g.fillRect(0, 0, w, h);
+    g.strokeStyle = '#ff4b3a'; g.lineWidth = 8; g.strokeRect(6, 6, w - 12, h - 12);
+    g.strokeStyle = '#ffd9a0'; g.lineWidth = 2; g.strokeRect(14, 14, w - 28, h - 28);
+    fitText(g, 'पटना जंक्शन  •  PATNA JUNCTION', w / 2, h / 2 + 4, 82, DEVA + ', "Arial Black", Arial, sans-serif', '#fff6e8', w * 0.92, '800');
+  });
   out.station = c.toDataURL('image/png');
   // jali normal map from the height tile
   const hc = document.createElement('canvas'); hc.width = hc.height = 384; const hg = hc.getContext('2d'); jali(hg, 384, 384);
@@ -227,7 +234,7 @@ const out = {};
 }
 { const c = canvas(), g = c.getContext('2d'), R = RECTS.temple;
   clip(g, R.bandHi, (w, h) => templeBand(g, w, h));
-  clip(g, R.name, (w, h) => board(g, w, h, '#efe4c8', '#7d1414', 'महावीर मन्दिर, पटना', DEVA, 104));
+  clip(g, R.name, (w, h) => board(g, w, h, '#e8dfd0', '#7e1a16', 'महावीर मन्दिर, पटना  •  MAHAVIR MANDIR', DEVA + ', Arial, sans-serif', 72, '#9e241b'));
   clip(g, R.hanuman, (w, h) => hanuman(g, w, h)); clip(g, R.flag, (w, h) => flag(g, w, h));
   clip(g, R.prasad, (w, h) => board(g, w, h, '#f2c218', '#8f1d1d', 'प्रसाद भंडार', DEVA, 72, '#8f1d1d'));
   clip(g, R.naivedyam, (w, h) => board(g, w, h, '#8f1d1d', '#ffe9a0', 'नैवेद्यम् लड्डू', DEVA, 72, '#e8c35a'));

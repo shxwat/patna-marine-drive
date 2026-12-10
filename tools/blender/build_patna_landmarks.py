@@ -16,6 +16,8 @@
 import bpy, math, sys, os, json
 import numpy as np
 from mathutils import Vector
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from vertex_ao import bake_vertex_ao
 
 argv = sys.argv[sys.argv.index('--') + 1:] if '--' in sys.argv else []
 SRC = os.path.abspath(argv[0] if argv else 'tools/sources/patna-junction')
@@ -169,7 +171,7 @@ def dome(mat, cx, cz, y0, r, h, seg=16, rings=6, smooth=True, bulb=0.0):
         if prev:
             for i in range(seg):
                 k = (i + 1) % seg
-                quad(mat, [prev[i], ring[i], ring[k], prev[k]][::-1], None, smooth)
+                quad(mat, [prev[i], ring[i], ring[k], prev[k]], None, smooth)
         prev = ring
 
 
@@ -361,25 +363,17 @@ def build_station(lod):
     SCALE.update({'plaster_white': 3.0, 'plaster_grey': 3.0, 'concrete': 2.5, 'jali': 2.2, 'stone_floor': 1.2, 'solar': 2.0, 'steel': 1.0})
     # body: the whole OSM polygon extruded; roof cap concrete, walls white plaster
     prism('roof_concrete', pts, 0, H, caps='top', wall_mat='plaster_white')
-    # parapet coping band (slightly proud) all round
+    # crisp parapet coping + red-and-cream Indo-Saracenic cornice band all round
     n = len(pts)
-    for i in range(n):
-        a, b = pts[i], pts[(i + 1) % n]
-        grime('grime', b, a, H - 4.2, H - 0.05, kind='streak') if False else None
-    # facade-facing edges get the grime strips (both splash and streaks), others just splash
     poly = pts[::-1] if sum(pts[i][0] * pts[(i + 1) % n][1] - pts[(i + 1) % n][0] * pts[i][1] for i in range(n)) > 0 else pts
-    for i in range(n):
-        a, b = poly[i], poly[(i + 1) % n]
-        grime('grime', a, b, 0.0, 1.6, kind='base')
-        grime('grime', a, b, H - 5.0, H, kind='streak')
-    # coping
     for i in range(n):
         (ax, az), (bx, bz) = poly[i], poly[(i + 1) % n]
         L = math.hypot(bx - ax, bz - az); nx, nz = (bz - az) / L, -(bx - ax) / L
-        o = 0.12
-        quad('plaster_grey', [(ax + nx * o, H, az + nz * o), (bx + nx * o, H, bz + nz * o), (bx + nx * o, H + 0.35, bz + nz * o), (ax + nx * o, H + 0.35, az + nz * o)])
-        quad('plaster_grey', [(ax + nx * o, H + 0.35, az + nz * o), (bx + nx * o, H + 0.35, bz + nz * o), (bx - nx * 0.25, H + 0.35, bz - nz * 0.25), (ax - nx * 0.25, H + 0.35, az - nz * 0.25)])
-        quad('plaster_grey', [(ax + nx * o, H - 0.15, az + nz * o), (ax, H - 0.15, az), (bx, H - 0.15, bz), (bx + nx * o, H - 0.15, bz + nz * o)])
+        o = 0.14
+        quad('terracotta_red', [(ax + nx * o, H - 0.55, az + nz * o), (bx + nx * o, H - 0.55, bz + nz * o), (bx + nx * o, H - 0.15, bz + nz * o), (ax + nx * o, H - 0.15, az + nz * o)])
+        quad('porch_cream', [(ax + nx * o, H, az + nz * o), (bx + nx * o, H, bz + nz * o), (bx + nx * o, H + 0.42, bz + nz * o), (ax + nx * o, H + 0.42, az + nz * o)])
+        quad('porch_cream', [(ax + nx * o, H + 0.42, az + nz * o), (bx + nx * o, H + 0.42, bz + nz * o), (bx - nx * 0.25, H + 0.42, bz - nz * 0.25), (ax - nx * 0.25, H + 0.42, az - nz * 0.25)])
+        quad('terracotta_red', [(ax + nx * o, H - 0.15, az + nz * o), (ax, H - 0.15, az), (bx, H - 0.15, bz), (bx + nx * o, H - 0.15, bz + nz * o)])
 
     # local helper: position along the long front, s metres from its west (left, low-x) end... front runs along x
     ang = math.atan2(-(fb.z - fa.z), fb.x - fa.x) if fb.x > fa.x else math.atan2(-(fa.z - fb.z), fa.x - fb.x)
@@ -420,39 +414,74 @@ def build_station(lod):
     fdecal('buddha', TU - 40.0, 5.6, 0.03, 8.8, 10.8)
     fdecal('heritage', TU - 58.0, 5.7, 0.03, 24, 11.2)
     fdecal('bodhiB', TU - 80.0, 5.6, 0.03, 20, 10, flip=True)
-    # ground-floor openings along the front: dark recessed doorways and shuttered rooms
+    # ground-floor openings along the front: dark recessed doorways, terracotta arch surrounds & shuttered rooms
     for u in list(range(4, int(TU - 13), 8)) + list(range(int(TU + 14), int(flen) - 12, 8)):
         fbox('interior_dark', u - 1.4, u + 1.4, 0, 3.2, -0.05, 0.02, skip='-y')
+        fbox('terracotta_red', u - 1.75, u - 1.45, 0, 3.55, 0.0, 0.14)
+        fbox('terracotta_red', u + 1.45, u + 1.75, 0, 3.55, 0.0, 0.14)
+        fbox('terracotta_red', u - 1.8, u + 1.8, 3.25, 3.55, 0.0, 0.16)
         fquad('steel_frame', u - 1.6, u + 1.6, 3.2, 3.45, 0.05)
-        fdecal('resv' if u % 2 else 'enquiry', u, 3.85, 0.06, 2.6, 0.65)
-    fdecal('gate1', TU - 40.0, 3.85, 0.07, 3.6, 0.9)
-    # windows on the upper floor of the far (east) part where the cladding stops
-    for u in range(3, 24, 4):
-        fquad('window_glass', u - 1.0, u + 1.0, 6.2, 8.2, 0.04)
-        fquad('plaster_grey', u - 1.15, u + 1.15, 6.0, 6.2, 0.12)
+        fdecal('resv' if u % 2 else 'enquiry', u, 3.85, 0.08, 2.6, 0.65)
+    fdecal('gate1', TU - 40.0, 3.85, 0.09, 3.6, 0.9)
+    # horizontal red-and-cream Indo-Saracenic fascia band & vertical pilasters along front
+    fbox('terracotta_red', 1.0, flen - 1.0, 4.45, 4.78, 0.0, 0.14)
+    fbox('porch_cream', 1.0, flen - 1.0, 4.78, 4.96, 0.0, 0.16)
+    for u in range(8, int(flen) - 4, 16):
+        if abs(u - TU) < 12:
+            continue
+        fbox('terracotta_red', u - 0.35, u + 0.35, 0.0, H - 0.55, 0.0, 0.10)
+    # continuous backlit 2nd-floor concourse gallery glass wings flanking the central porch (as in Patna Junction photos)
+    for (wing0, wing1) in ((1.5, TU - 12.0), (TU + 12.0, flen - 2.0)):
+        fbox('terracotta_red', wing0, wing1, 5.25, 5.55, 0.0, 0.22)
+        fbox('terracotta_red', wing0, wing1, 8.55, 8.85, 0.0, 0.22)
+        u = wing0 + 1.5
+        while u < wing1 - 3.0:
+            # Avoid occluding the Bodhi/Heritage gold murals
+            if (abs(u - (TU - 23.5)) < 11 or abs(u - (TU + 22.0)) < 11 or abs(u - (TU - 58.0)) < 11):
+                u += 4.0
+                continue
+            fbox('steel_frame', u - 1.55, u + 1.55, 5.55, 8.55, -0.02, 0.06)
+            fquad('concourse_glass', u - 1.42, u + 1.42, 5.65, 8.45, 0.07)
+            u += 3.3
 
-    # ---- entrance tower: jali-clad, semicircular crest, railway roundel, LED departure board
+    # ---- entrance tower: jali-clad, semicircular crest, railway roundel, backlit signage, LED departure board
     TW, TH, TD = 16.6, 15.2, 1.6
     fbox('jali', TU - TW / 2, TU + TW / 2, 0, TH, -0.5, TD)
-    # crest: half-disc on top, same depth
+    fbox('terracotta_red', TU - TW / 2 - 0.3, TU - TW / 2 + 0.4, 0, TH + 0.3, -0.5, TD + 0.15)
+    fbox('terracotta_red', TU + TW / 2 - 0.4, TU + TW / 2 + 0.3, 0, TH + 0.3, -0.5, TD + 0.15)
+    fbox('terracotta_red', TU - TW / 2 - 0.35, TU + TW / 2 + 0.35, TH - 0.4, TH + 0.25, -0.5, TD + 0.2)
     R = 4.8; segs = 18
     for k in range(segs):
         a0, a1 = math.pi * k / segs, math.pi * (k + 1) / segs
         p0, p1 = (TU - math.cos(a0) * R, TH + math.sin(a0) * R), (TU - math.cos(a1) * R, TH + math.sin(a1) * R)
-        quad('jali', [FP(TU, TH, TD), FP(p1[0], p1[1], TD), FP(p0[0], p0[1], TD)] if False else [FP(TU, TH, TD), FP(p0[0], p0[1], TD), FP(p1[0], p1[1], TD)])
+        quad('jali', [FP(TU, TH, TD), FP(p0[0], p0[1], TD), FP(p1[0], p1[1], TD)])
         quad('jali', [FP(TU, TH, -0.5), FP(p1[0], p1[1], -0.5), FP(p0[0], p0[1], -0.5)])
-        quad('plaster_grey', [FP(p0[0], p0[1], TD), FP(p0[0], p0[1], -0.5), FP(p1[0], p1[1], -0.5), FP(p1[0], p1[1], TD)])
-    # crest rim band
+        quad('terracotta_red', [FP(p0[0], p0[1], TD), FP(p0[0], p0[1], -0.5), FP(p1[0], p1[1], -0.5), FP(p1[0], p1[1], TD)])
     fdecal('emblem', TU, TH + 0.4, TD + 0.05, 4.6, 4.6)
-    # LED board in a black frame
+    fbox('steel_dark', TU - 7.8, TU + 7.8, 12.0, 14.3, TD, TD + 0.22)
+    fdecal('mainSign', TU, 13.15, TD + 0.24, 15.2, 2.15, mat='sign_lit')
     fbox('steel_dark', TU - 4.1, TU + 4.1, 6.9, 11.3, TD, TD + 0.35)
     fdecal('led', TU, 9.1, TD + 0.37, 7.6, 3.8, mat='screen')
-    # rooftop letter boards on lattice frames (left Hindi, right English with Urdu above)
-    for (u, key, y) in ((TU - 11.8, 'signHi', TH - 2.4), (TU + 11.8, 'signEn', TH - 2.4), (TU + 11.8, 'signUr', TH - 0.9)):
-        fdecal(key, u, y, 0.6, 5.6, 1.35 if key != 'signUr' else 1.15, mat='sign_lit')
-        quad('steel_frame', [FP(u - 2.8, y - 0.7, 0.55), FP(u + 2.8, y - 0.7, 0.55), FP(u + 2.8, y + 0.7, 0.55), FP(u - 2.8, y + 0.7, 0.55)][::-1])
+    # rooftop letter boards & oxide-red central crown parapet (पटना जं. | PATNA JN. | Urdu crest, per night photo)
+    fbox('terracotta_red', TU - 15.2, TU + 15.2, H + 0.1, H + 2.8, -0.4, 0.85)
+    fbox('porch_cream', TU - 15.4, TU + 15.4, H + 2.8, H + 3.15, -0.45, 0.95)
+    for (u, key, y) in ((TU - 11.4, 'signHi', H + 3.9), (TU + 11.4, 'signEn', H + 3.9), (TU + 11.4, 'signUr', H + 5.25)):
+        fdecal(key, u, y, 0.6, 5.8, 1.4 if key != 'signUr' else 1.2, mat='sign_lit')
+        quad('steel_frame', [FP(u - 2.9, y - 0.72, 0.55), FP(u + 2.9, y - 0.72, 0.55), FP(u + 2.9, y + 0.72, 0.55), FP(u - 2.9, y + 0.72, 0.55)][::-1])
         for du in (-2.2, 0, 2.2):
-            fbox('steel_frame', u + du - 0.05, u + du + 0.05, H, y - 0.6, 0.4, 0.5)
+            fbox('steel_frame', u + du - 0.05, u + du + 0.05, H + 3.15, y - 0.65, 0.4, 0.5)
+    # Indo-Saracenic rooftop chhatri pavilions flanking the tower & corners
+    for u in (TU - 30.0, TU + 30.0, TU - 64.0, TU + 64.0):
+        if u < 4.0 or u > flen - 4.0:
+            continue
+        cx, cz = along(u, -2.2)
+        cyl('terracotta_red', cx, cz, H, H + 0.45, 2.35, seg=8)
+        for k in range(8):
+            a = k / 8 * TAU
+            cyl('porch_cream', cx + math.cos(a) * 1.85, cz + math.sin(a) * 1.85, H + 0.45, H + 3.0, 0.15, seg=8, cap=False)
+        cyl('terracotta_red', cx, cz, H + 3.0, H + 3.45, 2.45, seg=8)
+        dome('porch_cream', cx, cz, H + 3.45, 2.15, 1.85, seg=16, rings=5, bulb=0.12)
+        cyl('gold', cx, cz, H + 5.3, H + 6.1, 0.16, 0.02, seg=8)
     # ---- porch: three arches, cream with brown dado (2024 repaint), single storey, interior hall behind
     PW, PD, PH = 21.0, 7.5, 5.6
     p0u, p1u = TU - PW / 2, TU + PW / 2
@@ -477,22 +506,26 @@ def build_station(lod):
     fbox('porch_cream', p0u - 0.3, p1u + 0.3, PH + 0.45, PH + 1.2, w1 + 0.05, w1 + 0.3)   # parapet front
     fbox('porch_cream', p0u - 0.3, p0u, PH + 0.45, PH + 1.2, w0, w1 + 0.3)
     fbox('porch_cream', p1u, p1u + 0.3, PH + 0.45, PH + 1.2, w0, w1 + 0.3)
-    # brown dado / pilaster bases and a fascia band
+    # brown dado / pilaster bases, red-and-cream trim, and glowing Patna Junction porch fascia sign
     for (xc, w, hs) in arches:
         for side in (-1, 1):
             u = xc + side * (w / 2 + 0.45)
             fbox('brown_paint', u - 0.45, u + 0.45, 0, 1.4, w1, w1 + 0.08)
     fbox('brown_paint', p0u, p0u + 0.9, 0, 1.4, w1, w1 + 0.08); fbox('brown_paint', p1u - 0.9, p1u, 0, 1.4, w1, w1 + 0.08)
+    fbox('terracotta_red', p0u - 0.35, p1u + 0.35, PH + 0.1, PH + 0.42, w0, w1 + 0.34)
+    fbox('steel_dark', TU - 5.9, TU + 5.9, PH + 0.42, PH + 1.98, w1 + 0.12, w1 + 0.36)
+    fdecal('mainSign', TU, PH + 1.2, w1 + 0.38, 11.4, 1.46, mat='sign_lit')
     fdecal('board1861', TU, PH - 0.55, w1 + 0.04, 4.6, 0.95, mat='sign_lit')
     fdecal('loveP', TU - 6.9, PH - 0.55, w1 + 0.04, 3.2, 0.9)
     fdecal('tickets', TU + 6.9, PH - 0.55, w1 + 0.04, 3.2, 0.8)
-    # chhatri caps on the porch parapet corners
-    for u in (p0u + 0.4, TU - 3.0, TU + 3.0, p1u - 0.4):
+    # chhatri caps on the porch parapet corners (red-and-cream Indo-Saracenic contrast + gold finials)
+    for u in (p0u + 0.4, TU - 6.4, TU + 6.4, p1u - 0.4):
         cx, cz = along(u, w1 + 0.1)
         for d in ((-0.45, -0.45), (0.45, -0.45), (0.45, 0.45), (-0.45, 0.45)):
-            cyl('porch_cream', cx + d[0] * 0.9, cz + d[1] * 0.9, PH + 1.2, PH + 2.1, 0.08, seg=6, cap=False)
-        cyl('porch_cream', cx, cz, PH + 2.1, PH + 2.25, 0.75, seg=8)
-        dome('porch_cream', cx, cz, PH + 2.25, 0.7, 0.55, seg=10, rings=4)
+            cyl('porch_cream', cx + d[0] * 0.9, cz + d[1] * 0.9, PH + 1.2, PH + 2.2, 0.09, seg=6, cap=False)
+        cyl('terracotta_red', cx, cz, PH + 2.2, PH + 2.42, 0.85, seg=8)
+        dome('porch_cream', cx, cz, PH + 2.42, 0.78, 0.65, seg=12, rings=4, bulb=0.1)
+        cyl('gold', cx, cz, PH + 3.07, PH + 3.45, 0.08, 0.015, seg=8)
     # interior booking hall inside the porch: floor, ceiling, back wall with counters, lights
     if lod == 0:
         fbox('stone_floor', p0u + 0.2, p1u - 0.2, 0.0, 0.05, w0, w1 - 0.6, skip='-y')
@@ -507,8 +540,10 @@ def build_station(lod):
             fbox('counter_wood', u - 1.2, u + 1.2, 0, 1.05, w0 + 0.02, w0 + 0.7)
             fquad('window_lit', u - 0.8, u + 0.8, 1.15, 2.2, w0 + 0.04)
             fdecal('tickets' if k % 2 else 'resv', u, 2.65, w0 + 0.05, 2.2, 0.55)
-        # through-passage to the platforms (bright opening at the back centre)
-        fquad('platform_glow', TU - 2.2, TU + 2.2, 0.0, 3.4, w0 + 0.06)
+        # recessed glazed railway concourse entrance doors (no blown-out white patch)
+        fbox('steel_frame', TU - 2.45, TU + 2.45, 0.0, 3.55, w0, w0 + 0.14)
+        fquad('window_lit_warm', TU - 2.25, TU + 2.25, 0.08, 3.35, w0 + 0.16)
+        fbox('steel_frame', TU - 0.06, TU + 0.06, 0.08, 3.35, w0 + 0.14, w0 + 0.20)
         for k in range(4):
             u = p0u + 3 + k * 5
             fquad('lamp', u - 0.6, u + 0.6, PH - 0.42, PH - 0.42, w0 + 3)
@@ -520,11 +555,6 @@ def build_station(lod):
             fbox('steel', u - 1.2, u - 1.1, 0, 0.42, w0 + 3.7, w0 + 4.0); fbox('steel', u + 1.1, u + 1.2, 0, 0.42, w0 + 3.7, w0 + 4.0)
     else:
         fquad('interior_dark', p0u, p1u, 0, PH, w0 + 0.05)
-    # grime on porch
-    grime('grime', along(p0u, w1 + 0.01), along(p1u, w1 + 0.01), 0, 1.2, out=0.0)
-    grime('grime', along(p0u - 0.3, w1 + 0.32), along(p1u + 0.3, w1 + 0.32), PH + 0.1, PH + 1.2, out=0.0, kind='streak')
-    # tower grime streaks
-    grime('grime', along(TU - TW / 2, TD + 0.02), along(TU + TW / 2, TD + 0.02), TH - 4.5, TH, out=0.0, kind='streak')
     # forecourt plinth / footpath along the front with kerb
     fbox('concrete', -1.0, flen + 1.0, 0, 0.18, 0, 3.0)
     fbox('kerb', -1.0, flen + 1.0, 0, 0.2, 3.0, 3.25)
@@ -597,188 +627,141 @@ def build_temple(lod):
     SCALE.update({'marble': 1.2, 'marble_cream': 1.2, 'maroon': 2.0, 'shikhara_white': 2.0, 'concrete': 2.5, 'plaster_white': 3.0})
     PL = 1.05                         # plinth height (six steps)
     box('concrete', -hx, hx, 0, PL, -hz, hz)
-    # south base block under the big shikhara (X -hx .. -5), 2 storeys + parapet
+    # south base block under the big shikhara (Dholpur sandstone ashlar + dark granite balcony pillars, ref_3.jpg)
     BH = 9.0
     xs0, xs1 = -hx, -4.5
-    box('marble_cream', xs0, xs1, PL, PL + 4.6, -hz + 0.6, hz - 0.6)                    # ground floor (recessed)
-    box('marble', xs0 - 0.2, xs1 + 0.2, PL + 4.6, PL + 5.1, -hz, hz)                    # first-floor slab/ledge
-    box('marble_cream', xs0, xs1, PL + 5.1, BH - 0.8, -hz + 0.3, hz - 0.3)
-    box('marble', xs0 - 0.3, xs1 + 0.3, BH - 0.8, BH, -hz - 0.1, hz + 0.1)              # cornice band (text band lives here)
-    # ground-floor colonnade on the east front
+    box('marble_cream', xs0, xs1, PL, PL + 4.6, -hz + 0.7, hz - 0.7)                    # ground floor (recessed)
+    box('marble', xs0 - 0.22, xs1 + 0.22, PL + 4.6, PL + 5.15, -hz - 0.05, hz + 0.05)   # first-floor balcony ledge (where 'महावीर मन्दिर, पटना' plaque sits)
+    box('interior_dark', xs0 + 0.6, xs1 - 0.6, PL + 5.15, BH - 0.85, -hz + 1.4, hz - 1.4) # shaded open upper mandapa interior
+    box('marble', xs0 - 0.32, xs1 + 0.32, BH - 0.85, BH + 0.05, -hz - 0.14, hz + 0.14)  # Doha plaque cornice frieze
+    # ground-floor colonnade on the east front (dark granite & sandstone)
     for k in range(9):
         x = xs0 + 1.0 + k * (xs1 - xs0 - 2) / 8
-        box('marble', x - 0.3, x + 0.3, PL, PL + 4.6, hz - 0.6, hz)
-    # upper-floor balcony pillars + jaali screens
+        box('granite', x - 0.32, x + 0.32, PL, PL + 4.6, hz - 0.5, hz + 0.06)
+    # upper-floor open balcony granite columns + low parapet wall (ref_3.jpg)
     for k in range(7):
         x = xs0 + 1.5 + k * (xs1 - xs0 - 3) / 6
-        box('marble', x - 0.35, x + 0.35, PL + 5.1, BH - 0.8, hz - 0.3, hz + 0.05)
+        box('granite', x - 0.36, x + 0.36, PL + 5.15, BH - 0.85, hz - 0.25, hz + 0.08)
     for k in range(6):
-        x0 = xs0 + 1.5 + k * (xs1 - xs0 - 3) / 6 + 0.35; x1 = xs0 + 1.5 + (k + 1) * (xs1 - xs0 - 3) / 6 - 0.35
-        quad('decal_temple', [(x0, PL + 5.1, hz - 0.1), (x1, PL + 5.1, hz - 0.1), (x1, PL + 6.3, hz - 0.1), (x0, PL + 6.3, hz - 0.1)], atlas_uv('temple', 'jaali'))
-        quad('window_lit_warm', [(x0, PL + 6.3, hz - 0.28), (x1, PL + 6.3, hz - 0.28), (x1, BH - 1.0, hz - 0.28), (x0, BH - 1.0, hz - 0.28)])
-    # text bands
-    quad('decal_temple', [(xs0 + 0.5, BH - 0.72, hz + 0.12), (xs1 - 0.5, BH - 0.72, hz + 0.12), (xs1 - 0.5, BH - 0.08, hz + 0.12), (xs0 + 0.5, BH - 0.08, hz + 0.12)], atlas_uv('temple', 'bandHi'))
-    quad('decal_temple', [(-hx + 0.1, BH - 0.72, -6), (-hx + 0.1, BH - 0.72, 6), (-hx + 0.1, BH - 0.08, 6), (-hx + 0.1, BH - 0.08, -6)][::-1], atlas_uv('temple', 'bandHi'))
-    # north block: newer three-storey annexe (dharamshala/offices) with windows
+        x0 = xs0 + 1.5 + k * (xs1 - xs0 - 3) / 6 + 0.36; x1 = xs0 + 1.5 + (k + 1) * (xs1 - xs0 - 3) / 6 - 0.36
+        quad('decal_temple', [(x0, PL + 5.15, hz - 0.06), (x1, PL + 5.15, hz - 0.06), (x1, PL + 6.25, hz - 0.06), (x0, PL + 6.25, hz - 0.06)], atlas_uv('temple', 'jaali'))
+        quad('window_lit_warm', [(x0, PL + 6.25, hz - 0.45), (x1, PL + 6.25, hz - 0.45), (x1, BH - 1.05, hz - 0.45), (x0, BH - 1.05, hz - 0.45)])
+    # authentic curved plaque 'महावीर बिनवउँ हनुमाना...' above + 'महावीर मन्दिर, पटना' on balcony wall (ref_3.jpg)
+    quad('decal_temple', [(xs0 + 0.4, BH - 0.78, hz + 0.16), (xs1 - 0.4, BH - 0.78, hz + 0.16), (xs1 - 0.4, BH - 0.06, hz + 0.16), (xs0 + 0.4, BH - 0.06, hz + 0.16)], atlas_uv('temple', 'bandHi'))
+    quad('decal_temple', [(xs0 + 4.0, PL + 4.62, hz + 0.07), (xs1 - 4.0, PL + 4.62, hz + 0.07), (xs1 - 4.0, PL + 5.14, hz + 0.07), (xs0 + 4.0, PL + 5.14, hz + 0.07)], atlas_uv('temple', 'name'))
+    quad('decal_temple', [(-hx + 0.1, BH - 0.78, -6), (-hx + 0.1, BH - 0.78, 6), (-hx + 0.1, BH - 0.06, 6), (-hx + 0.1, BH - 0.06, -6)][::-1], atlas_uv('temple', 'bandHi'))
+    # north block: newer three-storey annexe (dharamshala/offices) with recessed dark window frames & parapet
     xn0, xn1 = -4.5, hx
     box('plaster_cream', xn0, xn1, PL, BH + 1.4, -hz + 0.2, hz - 0.2)
     box('marble', xn0, xn1 + 0.2, BH + 1.4, BH + 1.9, -hz, hz)
+    # rooftop parapet walls around north block
+    for side in (-1, 1):
+        box('marble', xn0, xn1 + 0.1, BH + 1.9, BH + 2.75, side * (hz - 0.15) - 0.15, side * (hz - 0.15) + 0.15)
+    box('marble', xn1 - 0.2, xn1 + 0.1, BH + 1.9, BH + 2.75, -hz, hz)
+    for side in (-1, 1):
+        z = side * (hz - .15)
+        box('terracotta_red', xn0, xn1 + .15, BH + 2.69, BH + 2.82, z - .19, z + .19)
+    box('terracotta_red', xn1 - .24, xn1 + .15, BH + 2.69, BH + 2.82, -hz - .04, hz + .04)
     for fl in range(3):
         y = PL + 1.0 + fl * 3.4
         for k in range(int((xn1 - xn0 - 2) / 2.6)):
             x = xn0 + 2.0 + k * 2.6
             if x > xn1 - 1.5:
                 break
-            quad('window_lit_warm' if (k + fl) % 3 else 'window_glass', [(x - 0.6, y, hz - 0.17), (x + 0.6, y, hz - 0.17), (x + 0.6, y + 1.6, hz - 0.17), (x - 0.6, y + 1.6, hz - 0.17)])
-            box('marble', x - 0.75, x + 0.75, y - 0.12, y, hz - 0.2, hz + 0.05)
-    # west (back) faces: annexe windows and upper jaali panels so the lane side is not blank
+            box('steel_dark', x - 0.72, x + 0.72, y - 0.04, y + 1.72, hz - 0.22, hz - 0.10)
+            quad('window_lit_warm', [(x - 0.58, y + 0.04, hz - 0.09), (x + 0.58, y + 0.04, hz - 0.09), (x + 0.58, y + 1.60, hz - 0.09), (x - 0.58, y + 1.60, hz - 0.09)])
+            box('marble', x - 0.80, x + 0.80, y - 0.14, y - 0.02, hz - 0.2, hz + 0.08)
+            box('marble', x - 0.80, x + 0.80, y + 1.72, y + 1.84, hz - 0.2, hz + 0.08)
+    # west (back) faces: annexe windows with recessed dark frames and upper jaali panels
     for fl in range(3):
         y = PL + 1.0 + fl * 3.4
         for k in range(int((xn1 - xn0 - 2) / 2.6)):
             x = xn0 + 2.0 + k * 2.6
             if x > xn1 - 1.5:
                 break
-            quad('window_lit_warm' if (k + 2 * fl) % 4 == 0 else 'window_glass', [(x + 0.6, y, -hz + 0.17), (x - 0.6, y, -hz + 0.17), (x - 0.6, y + 1.6, -hz + 0.17), (x + 0.6, y + 1.6, -hz + 0.17)])
-            box('marble', x - 0.75, x + 0.75, y - 0.12, y, -hz - 0.05, -hz + 0.2)
+            box('steel_dark', x - 0.72, x + 0.72, y - 0.04, y + 1.72, -hz + 0.10, -hz + 0.22)
+            quad('window_lit_warm', [(x + 0.58, y + 0.04, -hz + 0.09), (x - 0.58, y + 0.04, -hz + 0.09), (x - 0.58, y + 1.60, -hz + 0.09), (x + 0.58, y + 1.60, -hz + 0.09)])
+            box('marble', x - 0.80, x + 0.80, y - 0.14, y - 0.02, -hz - 0.08, -hz + 0.2)
+            box('marble', x - 0.80, x + 0.80, y + 1.72, y + 1.84, -hz - 0.08, -hz + 0.2)
     for k in range(6):
         x0 = xs0 + 1.5 + k * (xs1 - xs0 - 3) / 6 + 0.35; x1 = xs0 + 1.5 + (k + 1) * (xs1 - xs0 - 3) / 6 - 0.35
         quad('decal_temple', [(x1, PL + 5.6, -hz + 0.28), (x0, PL + 5.6, -hz + 0.28), (x0, BH - 1.0, -hz + 0.28), (x1, BH - 1.0, -hz + 0.28)], atlas_uv('temple', 'jaali'))
-        quad('window_glass', [(x1, PL + 1.2, -hz + 0.58), (x0, PL + 1.2, -hz + 0.58), (x0, PL + 3.4, -hz + 0.58), (x1, PL + 3.4, -hz + 0.58)])
+        box('steel_dark', x0, x1, PL + 1.15, PL + 3.45, -hz + 0.52, -hz + 0.62)
+        quad('window_glass', [(x1 - 0.08, PL + 1.25, -hz + 0.50), (x0 + 0.08, PL + 1.25, -hz + 0.50), (x0 + 0.08, PL + 3.35, -hz + 0.50), (x1 - 0.08, PL + 3.35, -hz + 0.50)])
     # roof terrace slab + parapet over the south block
     box('marble', xs0, xs1, BH, BH + 0.25, -hz + 0.1, hz - 0.1)
     for side in (-1, 1):
         box('marble', xs0, xs1, BH + 0.25, BH + 1.15, side * (hz - 0.1) - 0.15, side * (hz - 0.1) + 0.15)
     box('marble', xs0, xs0 + 0.3, BH + 0.25, BH + 1.15, -hz, hz)
+    for side in (-1, 1):
+        z = side * (hz - .10)
+        box('terracotta_red', xs0 - .05, xs1 + .05, BH + 1.11, BH + 1.26, z - .19, z + .19)
+    box('terracotta_red', xs0 - .05, xs0 + .34, BH + 1.11, BH + 1.26, -hz - .02, hz + .02)
 
-    # ---- the two stepped shikharas: maroon fascia + white ledge per tier (the 2015-24 paint scheme)
+    # ---- the two stepped Nagara triratha shikharas: Dholpur sandstone masonry, projecting central ratha spines,
+    # maroon shadow bands, gold chakras & delicate night fairy-light LED trims + pink/purple cove (ref_3.jpg & ref_4.jpg)
     def shikhara(cx, cz, base_w, tiers, tier_h, shrink, y0, tag):
         y = y0
         w = base_w
         for t in range(tiers):
             hwid = w / 2
-            # maroon fascia
-            box('maroon', cx - hwid, cx + hwid, y, y + tier_h * 0.62, cz - hwid, cz + hwid, skip='-y')
-            # white ledge: projects 0.35 m
-            box('shikhara_white', cx - hwid - 0.35, cx + hwid + 0.35, y + tier_h * 0.62, y + tier_h, cz - hwid - 0.35, cz + hwid + 0.35)
-            # night LED strip under the ledge lip
-            col = ('led_yellow', 'led_purple', 'led_white')[t % 3]
-            for (a, b, c, d) in (((cx - hwid - 0.36, cz + hwid + 0.36), (cx + hwid + 0.36, cz + hwid + 0.36), 0, 0), ((cx + hwid + 0.36, cz + hwid + 0.36), (cx + hwid + 0.36, cz - hwid - 0.36), 0, 0),
-                                 ((cx + hwid + 0.36, cz - hwid - 0.36), (cx - hwid - 0.36, cz - hwid - 0.36), 0, 0), ((cx - hwid - 0.36, cz - hwid - 0.36), (cx - hwid - 0.36, cz + hwid + 0.36), 0, 0)):
-                quad(col, [(a[0], y + tier_h * 0.62 + 0.02, a[1]), (b[0], y + tier_h * 0.62 + 0.02, b[1]), (b[0], y + tier_h * 0.62 + 0.14, b[1]), (a[0], y + tier_h * 0.62 + 0.14, a[1])])
-            # small motif plaque on each face of the maroon band
-            if lod == 0 and w > 3.5:
-                for (fx, fz, rot) in ((cx, cz + hwid + 0.01, 0), (cx + hwid + 0.01, cz, math.pi / 2), (cx, cz - hwid - 0.01, math.pi), (cx - hwid - 0.01, cz, -math.pi / 2)):
-                    decal('decal_temple', 'temple', 'om' if t % 2 else 'swastik', 0, y + tier_h * 0.31, 0, 0.8, 0.8, ang=rot, ox=fx, oz=fz)
+            rw = hwid * 0.46   # central ratha spine half-width
+            rp = min(0.55, w * 0.055)
+            # Red-painted tower faces with pale projecting cornices, as seen from Station Road.
+            box('maroon', cx - hwid, cx + hwid, y, y + tier_h * 0.72, cz - hwid, cz + hwid, skip='-y')
+            box('maroon', cx - rw, cx + rw, y, y + tier_h * 0.72, cz - hwid - rp, cz + hwid + rp, skip='-y')
+            box('maroon', cx - hwid - rp, cx + hwid + rp, y, y + tier_h * 0.72, cz - rw, cz + rw, skip='-y')
+            # Thin carved maroon shadow recess beneath stepped stone cornice
+            box('maroon', cx - hwid - 0.06, cx + hwid + 0.06, y + tier_h * 0.62, y + tier_h * 0.74, cz - hwid - 0.06, cz + hwid + 0.06)
+            # Sculpted projecting sandstone cornice ledge (cap)
+            box('marble', cx - hwid - 0.26, cx + hwid + 0.26, y + tier_h * 0.74, y + tier_h, cz - hwid - 0.26, cz + hwid + 0.26)
+            box('marble', cx - rw - 0.18, cx + rw + 0.18, y + tier_h * 0.74, y + tier_h, cz - hwid - rp - 0.22, cz + hwid + rp + 0.22)
+            box('marble', cx - hwid - rp - 0.22, cx + hwid + rp + 0.22, y + tier_h * 0.74, y + tier_h, cz - rw - 0.18, cz + rw + 0.18)
+            # Delicate fairy-light bulbs spaced along eave & corners + subtle pink/purple mid-tier coves (ref_4.jpg)
+            cove_mat = 'led_purple' if t == 2 else 'led_pink' if t == 3 else 'led_yellow'
+            if cove_mat in ('led_purple', 'led_pink'):
+                for (a, b) in (((cx - hwid - 0.27, cz + hwid + 0.27), (cx + hwid + 0.27, cz + hwid + 0.27)),
+                               ((cx + hwid + 0.27, cz + hwid + 0.27), (cx + hwid + 0.27, cz - hwid - 0.27)),
+                               ((cx + hwid + 0.27, cz - hwid - 0.27), (cx - hwid - 0.27, cz - hwid - 0.27)),
+                               ((cx - hwid - 0.27, cz - hwid - 0.27), (cx - hwid - 0.27, cz + hwid + 0.27))):
+                    quad(cove_mat, [(a[0], y + tier_h * 0.69, a[1]), (b[0], y + tier_h * 0.69, b[1]), (b[0], y + tier_h * 0.74, b[1]), (a[0], y + tier_h * 0.74, a[1])])
+            nb = max(3, int(w / 1.4))
+            for b_i in range(nb):
+                bt = (b_i + 0.5) / nb * 2 - 1
+                b_off = bt * (hwid + 0.24)
+                for (bx, bz) in ((cx + b_off, cz + hwid + 0.27), (cx + b_off, cz - hwid - 0.27), (cx + hwid + 0.27, cz + b_off), (cx - hwid - 0.27, cz + b_off)):
+                    by = y + tier_h * 0.73
+                    box('led_yellow', bx - 0.045, bx + 0.045, by - 0.045, by + 0.045, bz - 0.045, bz + 0.045)
+            for corner in ((-1, -1), (1, -1), (1, 1), (-1, 1)):
+                kx, kz = cx + corner[0] * (hwid + 0.27), cz + corner[1] * (hwid + 0.27)
+                for ky_i in range(3):
+                    ky = y + tier_h * (0.20 + ky_i * 0.28)
+                    box('led_yellow', kx - 0.045, kx + 0.045, ky - 0.045, ky + 0.045, kz - 0.045, kz + 0.045)
+            # Golden lotus/chakra medallion on each central ratha projection (ref_3.jpg)
+            if lod == 0 and w > 3.2:
+                for (fx, fz, rot) in ((cx, cz + hwid + rp + 0.02, 0), (cx + hwid + rp + 0.02, cz, math.pi / 2), (cx, cz - hwid - rp - 0.02, math.pi), (cx - hwid - rp - 0.02, cz, -math.pi / 2)):
+                    decal('decal_temple', 'temple', 'om' if t % 2 else 'swastik', 0, y + tier_h * 0.36, 0, 0.72, 0.72, ang=rot, ox=fx, oz=fz)
             y += tier_h
             w -= shrink
-        # amalaka + kalash + finial + flag pole
-        cyl('shikhara_white', cx, cz, y, y + 0.5, max(w / 2, 0.9), max(w / 2, 0.9) * 0.8, seg=16)
-        dome('maroon', cx, cz, y + 0.5, max(w / 2, 0.9) * 0.8, 1.1, seg=16, rings=5, bulb=0.25)
-        cyl('gold', cx, cz, y + 1.6, y + 2.0, 0.35, 0.55, seg=12)
-        dome('gold', cx, cz, y + 2.0, 0.55, 0.9, seg=12, rings=4, bulb=0.3)
-        cyl('gold', cx, cz, y + 2.9, y + 4.2, 0.12, 0.02, seg=8)
-        cyl('steel', cx + 0.3, cz, y + 0.5, y + 6.5, 0.05, 0.04, seg=6, cap=False)
-        flag_tri(cx + 0.3, cz, y + 6.4, 2.6, 1.6, tag)
-        return y + 4.2
+        # Stone amalaka ring + sculpted gold kalash + multi-tier bronze rings + trishul & saffron dhwaja
+        cyl('marble', cx, cz, y, y + 0.55, max(w / 2, 0.9), max(w / 2, 0.9) * 0.82, seg=18)
+        dome('marble_cream', cx, cz, y + 0.55, max(w / 2, 0.9) * 0.82, 1.05, seg=18, rings=5, bulb=0.22)
+        cyl('gold', cx, cz, y + 1.6, y + 2.05, 0.36, 0.58, seg=12)
+        dome('gold', cx, cz, y + 2.05, 0.58, 0.95, seg=12, rings=4, bulb=0.3)
+        cyl('gold', cx, cz, y + 3.0, y + 4.4, 0.12, 0.02, seg=8)
+        cyl('steel', cx + 0.3, cz, y + 0.5, y + 6.8, 0.05, 0.04, seg=6, cap=False)
+        flag_tri(cx + 0.3, cz, y + 6.7, 2.7, 1.65, tag)
+        return y + 4.4
 
-    # ---- Nagara shikharas: a curvilinear (rekha) tower on a pancha-ratha plan (corner, intermediate and central
-    # projections running the full height), bhumi courses dividing it into storeys, small replica spires
-    # (urushringas) clustered against the faces, then the ribbed amalaka, the gold kalash and the saffron flag.
-    def ratha_plan():
-        face = [(-1.0, 1.0), (-0.6, 1.0), (-0.6, 1.07), (-0.24, 1.07), (-0.24, 1.15), (0.24, 1.15), (0.24, 1.07), (0.6, 1.07), (0.6, 1.0)]
-        pts = []
-        for r in range(4):       # +z face, then +x, -z, -x: (x, z) -> (z, -x) per quarter turn
-            for (a, b) in face:
-                for _ in range(r):
-                    a, b = b, -a
-                pts.append((a, b))
-        return pts
-    PLAN = ratha_plan()
-
-    def loft(cx, cz, hw, rings, ang=0.0):
-        """rings: [(y, scale, material)] bottom to top; the band between ring i and i+1 takes ring i's material"""
-        c, s_ = math.cos(ang), math.sin(ang)
-        def P(k, y, sc):
-            a, b = PLAN[k]; a *= hw * sc; b *= hw * sc
-            return (cx + a * c + b * s_, y, cz - a * s_ + b * c)
-        n = len(PLAN)
-        for i in range(len(rings) - 1):
-            (y0, s0, m), (y1, s1, _) = rings[i], rings[i + 1]
-            for k in range(n):
-                k2 = (k + 1) % n
-                quad(m, [P(k, y0, s0), P(k2, y0, s0), P(k2, y1, s1), P(k, y1, s1)])
-        yt, st, _ = rings[-1]
-        top = [P(k, yt, st) for k in range(n)]
-        for k in range(n):
-            quad('shikhara_white', [(cx, yt, cz), top[(k + 1) % n], top[k]][::-1])
-
-    def tower_rings(y0, H, bands, sub, leds=True):
-        prof = lambda t: 1 - 0.64 * t ** 2.05
-        rings = []
-        for b in range(bands):
-            ta, tb = b / bands, (b + 1) / bands
-            for j in range(sub):
-                t = ta + (tb - ta) * j / sub
-                rings.append((y0 + H * t, prof(t), 'shikhara_white'))
-            if b < bands - 1:     # bhumi course: a projecting band at the top of each storey
-                y, sc = y0 + H * tb, prof(tb)
-                lip = max(0.12, 0.022 * H)
-                rings.append((y, sc, 'marble'))
-                rings.append((y, sc * 1.045, ('led_yellow', 'led_white', 'led_purple')[b % 3] if leds else 'maroon'))
-                rings.append((y + 0.07, sc * 1.045, 'maroon'))
-                rings.append((y + lip, sc * 1.045, 'marble'))
-                rings.append((y + lip, sc, 'shikhara_white'))
-        rings.append((y0 + H, prof(1.0), 'shikhara_white'))
-        return rings
-
-    def amalaka(cx, cz, y0, R, seg):
-        prev = None
-        for j in range(7):
-            t = j / 6; ph = -math.pi / 2 + t * math.pi
-            ring = []
-            for i in range(seg):
-                a = i / seg * TAU
-                rib = 1 + 0.07 * abs(math.cos(a * seg / 4))
-                rr = R * (0.55 + 0.45 * math.cos(ph)) * rib
-                ring.append((cx + math.cos(a) * rr, y0 + R * 0.42 * (1 + math.sin(ph)), cz + math.sin(a) * rr))
-            if prev:
-                for i in range(seg):
-                    k = (i + 1) % seg
-                    quad('shikhara_white', [prev[i], ring[i], ring[k], prev[k]][::-1], None, True)
-            prev = ring
-        return y0 + R * 0.84
-
-    def nagara(cx, cz, hw, y0, H, tag, bands):
-        sub = 3 if lod == 0 else 1
-        # vedibandha: a moulded plinth course under the tower
-        loft(cx, cz, hw * 1.08, [(y0, 1.0, 'marble'), (y0 + 0.5, 1.0, 'maroon'), (y0 + 0.62, 1.0, 'marble'), (y0 + 0.9, 1.0, 'marble')])
-        loft(cx, cz, hw, tower_rings(y0 + 0.9, H, bands, sub))
-        # urushringas on each central projection, a second smaller row above on the big tower
-        rows = [(0.0, 0.5, 0.46)] + ([(0.3, 0.34, 0.3)] if lod == 0 and H > 24 else [])
-        for (tz, hs, hh) in rows:
-            for r in range(4):
-                ax, az = [(0, 1), (1, 0), (0, -1), (-1, 0)][r]
-                t0 = tz
-                sc0 = 1 - 0.64 * t0 ** 2.05
-                off = hw * 1.15 * sc0 + hw * hs * 0.55
-                ux, uz = cx + ax * off * 0.86, cz + az * off * 0.86
-                uy = y0 + 0.9 + H * t0
-                loft(ux, uz, hw * hs, tower_rings(uy, H * hh, max(2, bands // 2), sub, leds=False))
-                amalaka(ux, uz, uy + H * hh, hw * hs * 0.5, 16)
-        yt = y0 + 0.9 + H
-        rt = hw * 0.36
-        cyl('shikhara_white', cx, cz, yt, yt + 0.5, rt * 0.82, rt * 0.7, seg=24)      # griva (neck)
-        ya = amalaka(cx, cz, yt + 0.5, rt * 1.25, 32 if lod == 0 else 16)
-        cyl('gold', cx, cz, ya, ya + 0.35, rt * 0.35, rt * 0.42, seg=16)
-        dome('gold', cx, cz, ya + 0.35, rt * 0.45, rt * 0.75, seg=16, rings=5, bulb=0.3)          # kalash
-        cyl('gold', cx, cz, ya + 0.35 + rt * 0.75, ya + 0.35 + rt * 0.75 + 1.4, 0.12, 0.02, seg=8)
-        fy = ya + 0.35 + rt * 0.75
-        cyl('steel', cx + 0.4, cz, fy - 1.0, fy + 4.5, 0.05, 0.04, seg=6, cap=False)
-        flag_tri(cx + 0.4, cz, fy + 4.4, 3.0, 1.8, tag)
-        return fy + 1.4
-
-    top_big = nagara(-15.5, 0.0, 6.6, BH + 0.25, 27.0, 'big', 7)
-    top_small = nagara(0.5, -0.5, 4.6, BH + 1.9, 17.0, 'small', 5)
+    top_big = shikhara(-15.5, 0.0, 13.4, 8, 3.15, 1.28, BH + 0.25, 'big')
+    top_small = shikhara(0.5, -0.5, 9.2, 6, 2.5, 1.05, BH + 1.9, 'small')
+    # Diagonal night string-light festoon between big and small shikhara peaks (visible in ref_3.jpg & ref_4.jpg)
+    for k in range(10):
+        t = (k + 0.5) / 10
+        fx = -15.2 + t * 16.0
+        fz = -0.5 * t
+        fy = (top_big + 1.6) * (1 - t) + (top_small + 1.6) * t - 2.4 * t * (1 - t)
+        box('led_yellow', fx - 0.08, fx + 0.08, fy - 0.08, fy + 0.08, fz - 0.08, fz + 0.08)
     # chhatri pavilion on the north-east of the roof
     cx, cz = 11.5, 5.0; y0 = BH + 1.9
     box('marble', cx - 2.4, cx + 2.4, y0, y0 + 0.4, cz - 2.4, cz + 2.4)
@@ -792,29 +775,54 @@ def build_temple(lod):
     flag_tri(cx, cz, y0 + 7.2, 1.6, 1.0, 'chhatri')
     cyl('steel', cx, cz, y0 + 5.5, y0 + 7.3, 0.04, seg=6, cap=False)
 
-    # ---- entrance gate on the east, in front of the big shikhara: steps, round-hooded portal, iron gates
+    # ---- ornate arched entrance gate on the east, in front of the big shikhara
     gx = -16.0
     for k in range(6):
-        box('marble', gx - 3.4 - (5 - k) * 0.0, gx + 3.4, k * PL / 6, (k + 1) * PL / 6, hz + (6 - k) * 0.32 - 0.32, hz + (6 - k) * 0.32)
-    gz0, gz1 = hz, hz + 2.4
+        box('marble', gx - 3.6, gx + 3.6, k * PL / 6, (k + 1) * PL / 6, hz + (6 - k) * 0.34 - 0.34, hz + (6 - k) * 0.34)
+    gz0, gz1 = hz, hz + 2.6
     for side in (-1, 1):
-        box('marble', gx + side * 2.8 - 0.45, gx + side * 2.8 + 0.45, PL, PL + 5.0, gz0, gz1)
-    box('marble', gx - 3.5, gx + 3.5, PL + 5.0, PL + 5.6, gz0, gz1 + 0.2)
-    # semicircular hood (barrel half-ring facing east)
-    seg = 14; R0 = 3.5
+        px = gx + side * 2.9
+        box('marble', px - 0.55, px + 0.55, PL, PL + 0.55, gz0 - 0.1, gz1 + 0.15)           # moulded pillar base
+        box('marble', px - 0.44, px + 0.44, PL + 0.55, PL + 4.55, gz0, gz1)                 # carved shaft
+        box('maroon', px - 0.52, px + 0.52, PL + 4.55, PL + 5.05, gz0 - 0.05, gz1 + 0.1)    # vermilion capital
+        # golden kalash finials on gate corners
+        cyl('gold', px, gz1 + 0.05, PL + 5.75, PL + 6.1, 0.16, 0.24, seg=10)
+        dome('gold', px, gz1 + 0.05, PL + 6.1, 0.24, 0.4, seg=10, rings=4, bulb=0.25)
+        cyl('gold', px, gz1 + 0.05, PL + 6.5, PL + 7.1, 0.06, 0.01, seg=8)
+    box('marble', gx - 3.7, gx + 3.7, PL + 5.05, PL + 5.75, gz0, gz1 + 0.24)
+    # cusped / scalloped Hindu temple arch inside the portal opening
+    seg = 18; R0 = 3.7
     for k in range(seg):
         a0, a1 = math.pi * k / seg, math.pi * (k + 1) / seg
-        p0 = (gx - math.cos(a0) * R0, PL + 5.6 + math.sin(a0) * R0 * 0.75)
-        p1 = (gx - math.cos(a1) * R0, PL + 5.6 + math.sin(a1) * R0 * 0.75)
-        quad('marble', [(p0[0], p0[1], gz1 + 0.2), (p1[0], p1[1], gz1 + 0.2), (p1[0], p1[1], gz0), (p0[0], p0[1], gz0)][::-1])
-        quad('maroon', [(gx, PL + 5.6, gz1 + 0.21), (p1[0], p1[1], gz1 + 0.21), (p0[0], p0[1], gz1 + 0.21)][::-1] if False else [(gx, PL + 5.6, gz1 + 0.21), (p0[0], p0[1], gz1 + 0.21), (p1[0], p1[1], gz1 + 0.21)])
-    quad('decal_temple', [(gx - 0.9, PL + 5.75, gz1 + 0.23), (gx + 0.9, PL + 5.75, gz1 + 0.23), (gx + 0.9, PL + 7.3, gz1 + 0.23), (gx - 0.9, PL + 7.3, gz1 + 0.23)], atlas_uv('temple', 'om'))
-    quad('decal_temple', [(gx - 3.3, PL + 5.03, gz1 + 0.22), (gx + 3.3, PL + 5.03, gz1 + 0.22), (gx + 3.3, PL + 5.57, gz1 + 0.22), (gx - 3.3, PL + 5.57, gz1 + 0.22)], atlas_uv('temple', 'name'))
+        p0 = (gx - math.cos(a0) * R0, PL + 5.75 + math.sin(a0) * R0 * 0.80)
+        p1 = (gx - math.cos(a1) * R0, PL + 5.75 + math.sin(a1) * R0 * 0.80)
+        quad('marble', [(p0[0], p0[1], gz1 + 0.24), (p1[0], p1[1], gz1 + 0.24), (p1[0], p1[1], gz0), (p0[0], p0[1], gz0)][::-1])
+        quad('maroon', [(gx, PL + 5.75, gz1 + 0.25), (p0[0], p0[1], gz1 + 0.25), (p1[0], p1[1], gz1 + 0.25)])
+    # inner decorative cusped arch ribs
+    for k in range(12):
+        a0, a1 = math.pi * k / 12, math.pi * (k + 1) / 12
+        r_in = 2.45 - 0.14 * abs(math.sin(a0 * 5.0))
+        r_in2 = 2.45 - 0.14 * abs(math.sin(a1 * 5.0))
+        q0 = (gx - math.cos(a0) * r_in, PL + 2.55 + math.sin(a0) * r_in)
+        q1 = (gx - math.cos(a1) * r_in2, PL + 2.55 + math.sin(a1) * r_in2)
+        quad('maroon', [(q0[0], q0[1], gz1 + 0.04), (q1[0], q1[1], gz1 + 0.04), (q1[0], PL + 5.05, gz1 + 0.04), (q0[0], PL + 5.05, gz1 + 0.04)])
+    # crown kalash above portal arch
+    cyl('gold', gx, gz1 + 0.05, PL + 8.65, PL + 9.0, 0.20, 0.30, seg=10)
+    dome('gold', gx, gz1 + 0.05, PL + 9.0, 0.30, 0.5, seg=10, rings=4, bulb=0.25)
+    cyl('gold', gx, gz1 + 0.05, PL + 9.5, PL + 10.2, 0.08, 0.015, seg=8)
+    quad('decal_temple', [(gx - 0.95, PL + 5.95, gz1 + 0.27), (gx + 0.95, PL + 5.95, gz1 + 0.27), (gx + 0.95, PL + 7.55, gz1 + 0.27), (gx - 0.95, PL + 7.55, gz1 + 0.27)], atlas_uv('temple', 'om'))
+    quad('decal_temple', [(gx - 3.45, PL + 5.10, gz1 + 0.26), (gx + 3.45, PL + 5.10, gz1 + 0.26), (gx + 3.45, PL + 5.68, gz1 + 0.26), (gx - 3.45, PL + 5.68, gz1 + 0.26)], atlas_uv('temple', 'name'))
     # iron gates (open leaves) and the sanctum glimpse
     box('iron', gx - 2.3, gx - 0.6, PL, PL + 3.6, gz1 - 0.1, gz1 - 0.02)
     box('iron', gx + 0.6, gx + 2.3, PL, PL + 3.6, gz1 - 0.1, gz1 - 0.02)
     quad('interior_glow', [(gx - 2.3, PL, hz - 0.58), (gx + 2.3, PL, hz - 0.58), (gx + 2.3, PL + 4.4, hz - 0.58), (gx - 2.3, PL + 4.4, hz - 0.58)])
     quad('decal_temple', [(gx - 0.9, PL + 0.6, hz - 0.55), (gx + 0.9, PL + 0.6, hz - 0.55), (gx + 0.9, PL + 2.9, hz - 0.55), (gx - 0.9, PL + 2.9, hz - 0.55)], atlas_uv('temple', 'hanuman'))
+    # yellow-and-orange striped festival entry canopy awning extending out over the steps (ref_4.jpg)
+    if lod == 0:
+        quad('decal_temple', [(gx - 4.4, 3.3, gz1 + 4.2), (gx + 4.4, 3.3, gz1 + 4.2), (gx + 4.4, 4.4, gz1 + 0.15), (gx - 4.4, 4.4, gz1 + 0.15)], atlas_uv('temple', 'canopy'))
+        quad('decal_temple', [(gx + 4.4, 3.3, gz1 + 4.2), (gx - 4.4, 3.3, gz1 + 4.2), (gx - 4.4, 4.4, gz1 + 0.15), (gx + 4.4, 4.4, gz1 + 0.15)], atlas_uv('temple', 'canopy'))
+        for spx in (gx - 4.2, gx + 4.2):
+            cyl('steel', spx, gz1 + 4.1, 0, 3.35, 0.06, seg=6)
     # marigold garlands over the portal
     if lod == 0:
         quad('decal_temple_cut', [(gx - 3.0, PL + 4.0, gz1 + 0.25), (gx + 3.0, PL + 4.0, gz1 + 0.25), (gx + 3.0, PL + 4.9, gz1 + 0.25), (gx - 3.0, PL + 4.9, gz1 + 0.25)], atlas_uv('temple', 'garland'))
@@ -849,17 +857,9 @@ def build_temple(lod):
                 box('stall_yellow', x - 1.4, x + 1.4, 0, 2.75, z0, z1)
             quad('decal_temple', [(x - 1.3, 2.78, z1 + 0.12), (x + 1.3, 2.78, z1 + 0.12), (x + 1.3, 3.4, z1 + 0.12), (x - 1.3, 3.4, z1 + 0.12)], atlas_uv('temple', keys[i]))
             box('stall_yellow', x - 1.35, x + 1.35, 2.75, 3.45, z1 + 0.02, z1 + 0.1)
-    # grime: splash on the plinth and the base walls, monsoon streaks below cornices and on the tiers
-    for (a, b) in (((-hx, hz), (hx, hz)), ((hx, hz), (hx, -hz)), ((hx, -hz), (-hx, -hz)), ((-hx, -hz), (-hx, hz))):
-        grime('grime', a, b, 0, 1.1, out=0.01)
     COLL['mahavir-mandir'] = [{'pts': [[round(a, 2), round(b, 2)] for a, b in pts]},
                               {'x': -10.4, 'z': round(hz + 1.85, 2), 'hw': 16.0, 'hl': 1.15, 'yaw': 0, 'y1': 3.5},   # stall row (x -26.4..5.6)
                               {'x': -16.0, 'z': round(hz + 1.1, 2), 'hw': 3.6, 'hl': 1.1, 'yaw': 0, 'y1': PL}]
-    for (a, b) in (((xs0, hz - 0.29), (xs1, hz - 0.29)), ((xs1, -hz + 0.29), (xs0, -hz + 0.29)), ((xs0, -hz + 0.3), (xs0, hz - 0.3))):
-        grime('grime', a, b, PL + 5.1, BH - 0.8, out=0.01, kind='streak')
-    for (a, b) in (((xn0, hz - 0.2), (xn1, hz - 0.2)), ((xn1, hz - 0.2), (xn1, -hz + 0.2)), ((xn1, -hz + 0.2), (xn0, -hz + 0.2))):
-        grime('grime', a, b, BH - 3.6, BH + 1.4, out=0.01, kind='streak')
-        grime('grime', a, b, PL, PL + 1.2, out=0.01)
     return F
 
 
@@ -881,14 +881,15 @@ def make_materials(aux, lod):
     pp, pl, cc = 'PaintedPlaster017', 'Plaster001', 'Concrete034'
     big = lod == 0
     D = {
-        'plaster_white': dict(color=srgb(0xf3efe6), rough=0.85, tex=T(pp, 'Color'), normal=T(pp, 'NormalGL') if big else None, nstrength=0.6),
-        'plaster_grey': dict(color=srgb(0xd9d5cc), rough=0.85, tex=T(pp, 'Color'), normal=T(pp, 'NormalGL') if big else None, nstrength=0.6),
-        'plaster_cream': dict(color=srgb(0xf0e2c4), rough=0.85, tex=T(pl, 'Color'), normal=T(pl, 'NormalGL') if big else None, nstrength=0.7),
-        'roof_concrete': dict(color=srgb(0x9c968c), rough=0.95, tex=T(cc, 'Color'), normal=T(cc, 'NormalGL') if big else None),
-        'concrete': dict(color=srgb(0xb9b2a6), rough=0.95, tex=T(cc, 'Color'), normal=T(cc, 'NormalGL') if big else None),
-        'kerb': dict(color=srgb(0xd9d2c0), rough=0.9, tex=T(cc, 'Color')),
-        'jali': dict(color=srgb(0xebe8e1), rough=0.8, tex=T(pp, 'Color'), normal=os.path.join(SRC, 'jali_normal.png'), nstrength=1.6),
-        'porch_cream': dict(color=srgb(0xeee3cd), rough=0.85, tex=T(pl, 'Color'), normal=T(pl, 'NormalGL') if big else None, nstrength=0.6),
+        'plaster_white': dict(color=srgb(0xf5f2eb), rough=0.82, tex=T(pp, 'Color'), normal=T(pp, 'NormalGL') if big else None, nstrength=0.5),
+        'plaster_grey': dict(color=srgb(0xdcd8cf), rough=0.82, tex=T(pp, 'Color'), normal=T(pp, 'NormalGL') if big else None, nstrength=0.5),
+        'plaster_cream': dict(color=srgb(0xf7f2e6), rough=0.82, tex=T(pl, 'Color'), normal=T(pl, 'NormalGL') if big else None, nstrength=0.55),
+        'terracotta_red': dict(color=srgb(0x9e3628), rough=0.82, tex=T(cc, 'Color'), normal=T(cc, 'NormalGL') if big else None, nstrength=0.65),
+        'roof_concrete': dict(color=srgb(0x96928b), rough=0.90, tex=T(cc, 'Color'), normal=T(cc, 'NormalGL') if big else None),
+        'concrete': dict(color=srgb(0xb8b2a8), rough=0.88, tex=T(cc, 'Color'), normal=T(cc, 'NormalGL') if big else None),
+        'kerb': dict(color=srgb(0xd9d2c0), rough=0.88, tex=T(cc, 'Color')),
+        'jali': dict(color=srgb(0xebe8e1), rough=0.78, tex=T(pp, 'Color'), normal=os.path.join(SRC, 'jali_normal.png'), nstrength=1.6),
+        'porch_cream': dict(color=srgb(0xf4ead6), rough=0.80, tex=T(pl, 'Color'), normal=T(pl, 'NormalGL') if big else None, nstrength=0.5),
         'brown_paint': dict(color=srgb(0x6b3a22), rough=0.7),
         'interior_dark': dict(color=srgb(0x3b352d), rough=0.9),
         'interior_wall': dict(color=srgb(0xcfc6b2), rough=0.9, tex=T(pl, 'Color')),
@@ -897,6 +898,7 @@ def make_materials(aux, lod):
         'counter_wood': dict(color=srgb(0x5a3a22), rough=0.6),
         'window_lit': dict(color=srgb(0x8a8f7a), rough=0.2, emit=srgb(0xffe2a8)),
         'window_lit_warm': dict(color=srgb(0x30302c), rough=0.15, emit=srgb(0xffc879)),
+        'concourse_glass': dict(color=srgb(0x9fb8a2), rough=0.22, metal=0.2, emit=srgb(0xa8d6ac)),
         'window_glass': dict(color=srgb(0x2b3236), rough=0.1, metal=0.3),
         'platform_glow': dict(color=srgb(0xd9d4c2), rough=0.9, emit=srgb(0xfff1d6)),
         'interior_glow': dict(color=srgb(0x8a4a1a), rough=0.8, emit=srgb(0xffa04a)),
@@ -916,13 +918,15 @@ def make_materials(aux, lod):
         'grime': dict(tex=aux['grime'], rough=0.95, alpha=0.0, blend=True),
         'flag': dict(tex=os.path.join(SRC, 'tricolour.png'), rough=0.7, cull=False),
         'flag_saffron': dict(color=srgb(0xff6a00), rough=0.7, cull=False),
-        'marble': dict(color=srgb(0xf2ead8), rough=0.4, tex=tp_marble(tp), normal=T(pl, 'NormalGL') if big else None, nstrength=0.25),
-        'marble_cream': dict(color=srgb(0xf0dcb4), rough=0.5, tex=tp_marble(tp)),
-        'maroon': dict(color=srgb(0x8a2626), rough=0.7, tex=T(pp, 'Color'), normal=T(pp, 'NormalGL') if big else None, nstrength=0.5),
-        'shikhara_white': dict(color=srgb(0xf4efe4), rough=0.75, tex=T(pp, 'Color')),
-        'gold': dict(color=srgb(0xd4a52c), rough=0.25, metal=1.0),
+        'marble': dict(color=srgb(0xf0e9dc), rough=0.62, tex=tp_marble(tp), normal=T(cc, 'NormalGL') if big else None, nstrength=0.42),
+        'marble_cream': dict(color=srgb(0xe4d9c8), rough=0.74, tex=tp_marble(tp), normal=T(cc, 'NormalGL') if big else None, nstrength=0.38),
+        'granite': dict(color=srgb(0x464a50), rough=0.48),
+        'maroon': dict(color=srgb(0xa13c28), rough=0.68, tex=T(pp, 'Color'), normal=T(pp, 'NormalGL') if big else None, nstrength=0.45),
+        'shikhara_white': dict(color=srgb(0xf5f1e6), rough=0.68, tex=T(pp, 'Color')),
+        'gold': dict(color=srgb(0xe8ba38), rough=0.22, metal=1.0),
         'led_yellow': dict(color=srgb(0x6a5a20), rough=0.5, emit=srgb(0xffd23a)),
-        'led_purple': dict(color=srgb(0x4a2a5a), rough=0.5, emit=srgb(0xb04aff)),
+        'led_pink': dict(color=srgb(0x6e2444), rough=0.45, emit=srgb(0xff3898)),
+        'led_purple': dict(color=srgb(0x4a2a5a), rough=0.5, emit=srgb(0x9b4aff)),
         'led_white': dict(color=srgb(0x6a6a6a), rough=0.5, emit=srgb(0xfff4dc)),
         'stall_yellow': dict(color=srgb(0xf2b705), rough=0.6, tex=T(pp, 'Color')),
         'stall_back': dict(color=srgb(0x7a1f12), rough=0.8),
@@ -975,6 +979,10 @@ def export(name, defs):
         uvl = me.uv_layers.new(name='UVMap')
         k = 0
         for poly, uvs in zip(me.polygons, mesh.uv):
+            if mname.startswith('window_lit'):
+                cx, cy, cz = (sum(mesh.v[i][axis] for i in poly.vertices) / len(poly.vertices) for axis in range(3))
+                key = round(cx * 13.3 + cy * 67.7 + cz * 37.1)
+                uvs = [(key, 0)] * len(poly.vertices)
             for li, uv in zip(poly.loop_indices, uvs):
                 uvl.data[li].uv = uv
             poly.use_smooth = False
@@ -984,9 +992,11 @@ def export(name, defs):
         me.materials.append(mats[mname])
         ob = bpy.data.objects.new(mname, me); ob.parent = root
         bpy.context.scene.collection.objects.link(ob)
+    if name.startswith(('station', 'mahavir-mandir', 'golghar', 'karuna-stupa')):
+        bake_vertex_ao(root)
     path = os.path.join(OUT, name + '.glb')
     bpy.ops.export_scene.gltf(filepath=path, export_format='GLB', export_yup=True, export_apply=True, export_image_format='AUTO',
-                              export_materials='EXPORT', use_selection=False, export_extras=False)
+                              export_materials='EXPORT', use_selection=False, export_extras=False, export_vertex_color='ACTIVE')
     tris = sum(sum(len(f) - 2 for f in m.f) for m in MESHES.values())
     print(f'[landmarks] {name}: {len(MESHES)} materials, {tris} tris -> {path}')
 
@@ -1013,4 +1023,5 @@ def run():
     print('[landmarks] PLACEMENT ' + json.dumps(info))
 
 
-run()
+if __name__ == "__main__":
+    run()

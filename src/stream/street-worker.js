@@ -3,11 +3,11 @@
 import { Tiles } from '../realmap/batch.js';
 import { buildStreetSurface, indexStreetContacts } from '../realmap/street-surface.js';
 import { gridHeight } from '../realmap/grid-height.js';
-import { Land } from '../realmap/data.js';
+import { GROUND, Land } from '../realmap/data.js';
 
 import * as THREE from '../../lib/three.module.min.js';
 import { extrude } from '../realmap/building-surface.js';
-import { patchLandmarks } from '../realmap/landmark-patch.js';
+import { maidanOutline, patchLandmarks } from '../realmap/landmark-patch.js';
 
 async function unpack(url, signal) {
   const res = await fetch(url, { signal });
@@ -15,12 +15,14 @@ async function unpack(url, signal) {
   return new Response(res.body.pipeThrough(new DecompressionStream('gzip')));
 }
 
-let grid, land, river;
+let grid, land, river, maidan, courtModel;
 const requests = new Map();
 self.onmessage = async ({ data }) => {
   if (data.grid) {
     grid = data.grid; land = Object.assign(Object.create(Land.prototype), data.land);
     river = data.river;
+    maidan = maidanOutline(land);
+    courtModel = data.courtModel;
     return;
   }
   const { id, url } = data;
@@ -45,9 +47,14 @@ self.onmessage = async ({ data }) => {
       contact = walk.values().next().value;
       if (contact) indexStreetContacts(contact,data.size);
     }
-    patchLandmarks(buildings);   // real landmark heights over the survey's estimates
+    patchLandmarks(buildings, maidan, courtModel);   // real landmark heights over the survey's estimates
     const color = new THREE.Color();
-    for (const b of buildings) extrude(tiles, b, color.fromArray(b.color), b.base, b.noDetail ? 0 : .22);
+    for (const b of buildings) {
+      if (b.visualReplacement) continue;
+      let base = b.base ?? GROUND - .4;
+      for (const [x, z] of b.pts) base = Math.min(base, gridHeight(grid, x, z) - .4);
+      extrude(tiles, b, color.fromArray(b.color), base, b.noDetail ? 0 : .22);
+    }
     const parts = [], buffers = [];
     for (const groups of tiles.map.values()) for (const [kind, batch] of groups) {
       const g = batch.geometry();

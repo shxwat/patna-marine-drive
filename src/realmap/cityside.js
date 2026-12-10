@@ -6,12 +6,13 @@
 //  - landmarks: Golghar (ported from the compact world), Gandhi Maidan boundary wall and gates
 //  - colliders (OBBs) for the houses near the road
 import * as THREE from 'three';
+import { gltfLoader } from '../asset-cache.js';
 import { A, statueFigure } from '../assets.js';
 import { rng, merge, box, paint, cyl } from '../geo.js';
 import { splatMaterial, soilWeights } from '../ground-pbr.js';   // [rx-ground]
 import { shrubGeometry, foliageMaterial } from './trees.js';   // [rx-ground]
 import { addGolghar } from '../patna.js';
-import { patchLandmarks } from './landmark-patch.js';
+import { maidanOutline, patchLandmarks } from './landmark-patch.js';
 import { signTexture } from '../tex.js';
 import { grillTexture } from '../city-atlas.js';
 import { EMB, GROUND, PARAPET } from './data.js';
@@ -27,9 +28,14 @@ const LANDMARKS = [
   { n: 'Patna College', x: -20, z: 2640, r: 110, paint: 0xb15d40 },
 ];
 const GOLGHAR = { x: 33, z: -53 };
+const STUPA = { x: -1482, z: -401 };
+export function parkLandmarkPaving(x, z) {
+  return (x-GOLGHAR.x)**2 + (z-GOLGHAR.z)**2 < 34.8**2
+    || (x-STUPA.x)**2 + (z-STUPA.z)**2 < 44.5**2;
+}
 const CITY_MUD = [1, 0, 0, 0.8, 0, 0, 0, 0.75, 0.55];   // mud weight per land class
 
-export function prepareCity({ allB, index, citySide, streets, land, cws }) {
+export function prepareCity({ allB, index, citySide, streets, land, cws, courtModel }) {
   // Golghar: the real dome replaces its footprint
   for (let i = allB.length - 1; i >= 0; i--) {
     const b = allB[i], [cx, cz] = centroid(b.pts);
@@ -45,7 +51,7 @@ export function prepareCity({ allB, index, citySide, streets, land, cws }) {
     const r = index.query(cx, cz, 30, -1, q);
     if (r && Math.abs(r.u) < PARAPET + 2 * EMB) b.noDetail = true;
   }
-  patchLandmarks(allB);   // real heights / finishes for the named landmarks, the Gandhi statue's ground cleared
+  patchLandmarks(allB, maidanOutline(land), courtModel);   // real heights / finishes for the named landmarks, the Gandhi statue's ground cleared
   return { mohallaInfill: nInfill };
 }
 
@@ -151,7 +157,7 @@ export function buildCitySide(scene, W, { cws, index, land, terrain, allB, stree
     for (let x = Math.floor(x0 / 4) * 4; x <= x1 + 2; x += 4) for (let z = Math.floor(z0 / 4) * 4; z <= z1 + 2; z += 4) occ.add(ok4(x, z));
   }
   const onStreet = (x, z) => streetCls && streetCls(x, z, 1.2) >= 0;
-  const built = (x, z) => (W.overview ? W.overview.contains(x,z,2) : occ.has(ok4(x,z))) || onStreet(x,z);
+  const built = (x, z) => parkLandmarkPaving(x, z) || (W.overview ? W.overview.contains(x,z,2) : occ.has(ok4(x,z))) || onStreet(x,z);
   const groundAt = (x, z) => terrain.at(x, z);
   const q = {};
   const onRoad = (x, z, pad) => { const r = index.query(x, z, 40, -1, q); return r && r.c.b[r.i] !== 1 ? Math.abs(r.u) < PARAPET + pad : r && Math.abs(r.u) < PARAPET + 2; };
@@ -293,13 +299,42 @@ export function buildCitySide(scene, W, { cws, index, land, terrain, allB, stree
 }
 
 // Landmarks and house colliders (needs W.addOBB, so it runs after the query section of index.js).
-export function cityLandmarks(scene, W, { allB, index, land, terrain }) {
+export function cityLandmarks(scene, W, { allB, index, land, terrain, courtModel, golgharModel, stupaModel }) {
   const stats = {}, q = {};
-  addGolghar(scene, W, GOLGHAR, terrain.at(GOLGHAR.x, GOLGHAR.z) + 0.045);
+  const placeLandmark = (model, x, z, offset = 0, yaw = 0) => {
+    const ground = terrain.at(x, z) + offset;
+    model.position.set(x, ground, z);
+    model.rotation.y = yaw;
+    model.userData.weatherGround.value = ground;
+    scene.add(model);
+  };
+  if (golgharModel) {
+    const { x, z } = GOLGHAR;
+    placeLandmark(golgharModel, x, z, .045);
+    const gy = terrain.at(x, z) + .045;
+    golgharModel.traverse(o => {
+      if (o.isMesh && o.material?.name?.startsWith('park_lamp_glow')) {
+        const m = o.material;
+        W.nightSet.push(n => { m.emissiveIntensity = 0.2 + n * 2.4; });
+      }
+    });
+    for (let k = 0; k < 8; k++) {
+      const a = k * Math.PI * 2 / 8 + .25;
+      W.lampPos.push([x + 22.8 * Math.cos(a), gy + 3.85, z + 22.8 * Math.sin(a), 1.0, gy]);
+    }
+    W.addOBB(x, z, 16, 16);
+  } else addGolghar(scene, W, GOLGHAR, terrain.at(GOLGHAR.x, GOLGHAR.z) + .045);
   gandhiMaidan(scene, W, land, terrain);
   gandhiStatue(scene, W, terrain);
-  karunaStupa(scene, W, terrain);
-  highCourtDome(scene, terrain);
+  if (stupaModel) {
+    const { x, z } = STUPA;
+    placeLandmark(stupaModel, x, z);
+    W.addOBB(x, z, 21, 21, 0);
+  } else karunaStupa(scene, W, terrain);
+  if (courtModel) {
+    const x = -1228.21758, z = -1487.3481;
+    placeLandmark(courtModel, x, z, 0, -.45553);
+  } else highCourtDome(scene, terrain);
   const nObb = W.streetTiles ? 0 : addHouseColliders(W, allB, index).length;
   stats.obbs = nObb;
   return stats;
@@ -337,22 +372,8 @@ function minRect(pts) {
 // Gandhi Maidan: the big open ground. Its outline is traced from the land raster (park / pitch cells
 // connected to the OSM point), then a low brick boundary wall with pillars, green railings and gates.
 function gandhiMaidan(scene, W, land, terrain) {
-  const C0 = { x: -300, z: 508 }, cell = land.cell;
-  const cls = land.classAt(C0.x, C0.z); if (cls !== 4 && cls !== 5) return;
-  const seen = new Set(), stack = [[0, 0]], rows = new Map();
-  while (stack.length && seen.size < 12000) {
-    const [i, j] = stack.pop(), k = i * 4096 + j; if (seen.has(k)) continue;
-    const c = land.classAt(C0.x + i * cell, C0.z + j * cell); if (c !== 4 && c !== 5) continue;
-    seen.add(k);
-    const r = rows.get(i) || [1e9, -1e9]; r[0] = Math.min(r[0], j); r[1] = Math.max(r[1], j); rows.set(i, r);
-    if (Math.abs(i) < 60 && Math.abs(j) < 60) stack.push([i + 1, j], [i - 1, j], [i, j + 1], [i, j - 1]);
-  }
-  const is = [...rows.keys()].sort((a, b) => a - b); if (is.length < 8) return;
-  // outline: west edge going north, east edge coming back (smoothed)
-  const left = [], right = [];
-  for (const i of is) { const [a, b] = rows.get(i); left.push([C0.x + i * cell, C0.z + (a - 0.5) * cell]); right.push([C0.x + i * cell, C0.z + (b + 0.5) * cell]); }
-  const smooth = (l) => l.map((p, k) => { let s = 0, n = 0; for (let d = -3; d <= 3; d++) { const q = l[k + d]; if (q) { s += q[1]; n++; } } return [p[0], s / n]; });
-  const ring = [...smooth(left), ...smooth(right).reverse()];
+  const ring = maidanOutline(land);
+  if (!ring.length) return;
   const brick = [], rail = [], y0 = GROUND;
   const railMat = new THREE.MeshStandardMaterial({ map: grillTexture(), alphaTest: 0.45, side: THREE.DoubleSide, color: 0x2f5a3c, roughness: 0.6, metalness: 0.3 });
   const rp = [], rn = [], ru = [], ri = [];
@@ -404,7 +425,11 @@ function gandhiStatue(scene, W, terrain) {
   stone.push(paint(box(6.6, 0.45, 6.6, x, p0 + 6.2, z, yaw), 0xd8cdb8), paint(box(6.0, 0.7, 6.0, x, p0 + 6.75, z, yaw), 0x6f675e));
   const top = p0 + 7.1;
   // four flood lights on the lowest step, aimed up at the figure
-  for (const [a, b] of [[-1, -1], [1, -1], [-1, 1], [1, 1]]) stone.push(paint(box(0.5, 0.4, 0.5, x + (a * c + b * s) * 8.2, y + STEP + 0.2, z + (-a * s + b * c) * 8.2), 0x2b2b2b));
+  for (const a of [-1, 1]) for (const b of [-1, 1]) {
+    const lx = x + (a * c + b * s) * 8.2, lz = z + (-a * s + b * c) * 8.2;
+    stone.push(paint(box(.5, .4, .5, lx, y + STEP + .2, lz), 0x2b2b2b));
+    W.lampPos.push([lx, y + STEP + .46, lz, 3.2]);
+  }
   const mas = new THREE.Mesh(merge(stone), new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.82 }));
   mas.castShadow = mas.receiveShadow = true; mas.name = 'Gandhi statue pedestal'; scene.add(mas);
   // name plaque on the front of the shaft
@@ -435,7 +460,6 @@ function gandhiStatue(scene, W, terrain) {
 
 // Patliputra Karuna Stupa, Buddha Smriti Park (2010), beside Patna Junction: a 200 ft (61 m) white stupa, the
 // relic hall a glazed drum under the dome, walkways circling it on three levels up to a viewing terrace.
-const STUPA = { x: -1482, z: -401 };
 function karunaStupa(scene, W, terrain) {
   const { x, z } = STUPA, y = terrain.at(x, z) - 0.05;
   const white = [], glass = [];
@@ -457,6 +481,25 @@ function karunaStupa(scene, W, terrain) {
   const gl = new THREE.Mesh(merge(glass), new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.08, metalness: 0.6, emissive: 0x2a1c08 }));
   gl.name = 'Karuna Stupa glass'; scene.add(gl);
   W.addOBB(x, z, 21, 21, 0);
+}
+
+export async function loadCityLandmark(file, name) {
+  try {
+    const url = new URL('../../assets/models/landmarks/' + file + '.glb', import.meta.url);
+    const { scene } = await gltfLoader.loadAsync(url.href);
+    scene.name = name;
+    const ground = scene.userData.weatherGround = { value: 0 };
+    scene.traverse(o => {
+      if (!o.isMesh) return;
+      o.castShadow = o.receiveShadow = true;
+      o.material.vertexColors = o.geometry.hasAttribute('color');
+      if (o.material.envMapIntensity !== undefined) o.material.envMapIntensity = 0.78;
+    });
+    return scene;
+  } catch (error) {
+    console.warn(name + ' model unavailable', error);
+    return null;
+  }
 }
 
 // Patna High Court (1916): the dome over the main hall rising above the white colonnaded ranges, which come

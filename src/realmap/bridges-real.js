@@ -17,7 +17,9 @@ import { decodeLinks, LinkIndex } from './links.js';
 import { roadFrame, roadNetwork, sharesRoadNode } from './network.js';
 import { mappedTrack, trainPose } from './jp-rail.js';
 import * as RX from './road-look.js';   // [rx-road]
-import { buildHighwaySigns } from './highway-signs.js';   // [rx-road]
+import { buildHighwaySigns } from './highway-signs.js';
+import { pier } from './road.js';
+import { FLYOVER_AO } from './structure-ao.js';   // [rx-road]
 
 export const JP_H = 16.5;     // J.P. Setu road deck (the rail deck inside the truss clears the Ganga Path by 6 m)
 export const GS_H = 9.5;      // Gandhi Setu deck over the Ganga Path and the river
@@ -416,9 +418,12 @@ export function buildRealBridges({ osm, index, cws, terrain, land, quality = {},
     if (d.slip && overGP(x, z, 0)) return true;
     return linkIndex.levelAt(x,z,q.y,-.1,d,.55,l=>sharesRoadNode(l,d));
   };
+  const underDeckLamps = [];
+  const bearingColor = cPier.clone().multiplyScalar(FLYOVER_AO);
   function sweep(d) {
     const F = frames(d), hw = d.hwV, n = F.length;
     const two = !d.oneway, lanesN = Math.max(1, d.lanes || 2);
+    const bailey = /Bailey Road/i.test(d.name);
     const truss = d.truss || null;     // [s0, s1] of a steel truss span section (no concrete girder there)
     for (let i = 0; i + 1 < n; i++) {
       const a = F[i], b = F[i + 1], mx = (a.x + b.x) / 2, mz = (a.z + b.z) / 2, sm = (a.s + b.s) / 2;
@@ -456,7 +461,10 @@ export function buildRealBridges({ osm, index, cws, terrain, land, quality = {},
         const pr = [[hw - 0.42, 0], [hw - 0.2, 0.32], [hw - 0.15, 1.0], [hw, 1.0], [hw, -0.62]];
         for (let k = 0; k + 1 < pr.length; k++) {
           const [u0, v0] = pr[k], [u1, v1] = pr[k + 1], nu = -(v1 - v0), nv = u1 - u0;
-          C.quad(at(a, sg * u0, v0), at(b, sg * u0, v0), at(b, sg * u1, v1), at(a, sg * u1, v1), [a.lx * nu * sg, nv, a.lz * nu * sg], k < 2 ? [[1, v0], [1, v0], [1, v1], [1, v1]] : null, k === 3 ? cDark : cBar);   // [rx-road] uv: grimy base
+          const uv = bailey && (k === 0 || k === 1)
+            ? [[2, a.s], [2, b.s], [2, b.s], [2, a.s]]
+            : [[3, a.s], [3, b.s], [3, b.s], [3, a.s]];
+          C.quad(at(a, sg * u0, v0), at(b, sg * u0, v0), at(b, sg * u1, v1), at(a, sg * u1, v1), [a.lx * nu * sg, nv, a.lz * nu * sg], uv, k === 3 ? cDark : cBar);   // [rx-road] uv: grimy base
         }
       }
       // slab underside
@@ -485,16 +493,22 @@ export function buildRealBridges({ osm, index, cws, terrain, land, quality = {},
       const capWidth = hw * (d.kind === 'gs' ? 0.95 : 0.82);
       const cap = [-1, -0.5, 0, 0.5, 1].map(side => ({
         x: f.x + f.lx * side * capWidth, z: f.z + f.lz * side * capWidth,
-        r: Math.hypot(1.4, capWidth * 0.25), bottom: top - 1, top,
+        r: Math.hypot(1.4, capWidth * 0.25), bottom: top - (bailey ? 1.7 : 1), top,
       }));
       if(!network.support(f.x,f.z,d.kind==='gs'?Math.hypot(1.1,hw*.78):1.5,g-.5,top-1,d,cap))continue;
       const C = T.get(f.x, f.z, 'conc');
       if (d.kind === 'gs') {   // the old Setu: wall piers
         obox(C, f.x, f.z, f.tx, f.tz, 1.1, hw * 0.78, g - 0.5, top - 0.9, cPier);
         obox(C, f.x, f.z, f.tx, f.tz, 1.4, hw * 0.95, top - 0.9, top, cPier);
+      } else if (bailey) {
+        const yaw = Math.atan2(f.lx, f.lz);
+        // Under-deck lights borrow the existing scene light slots and the road shader.
+        if (top - g > 4.1) underDeckLamps.push([f.x + f.lx * 2.1, top - .17, f.z + f.lz * 2.1, .32, g]);
+        pier(C, f.x, f.z, yaw, g - .5, top - .2, cGird, cPier,
+          { height: 1.5, cap: capWidth, neck: .97, r: .93, depth: 1, pads: capWidth * .65 });
       } else {                 // round column + hammerhead cap
         prism(C, f.x, f.z, d.kind === 'jp' ? 1.35 : 0.95, g - 0.5, top - 1.0, cPier, 10);
-        obox(C, f.x, f.z, f.tx, f.tz, 1.0, hw * 0.82, top - 1.0, top, cPier, 0.35);
+        obox(C, f.x, f.z, f.tx, f.tz, 1.0, hw * 0.82, top - 1.0, top, bearingColor, 0.35);
       }
       if (water(f.x, f.z)) prism(C, f.x, f.z, 2.4, WATER_Y - 1.5, WATER_Y + 0.7, cFoot, 12);
     }
@@ -505,7 +519,7 @@ export function buildRealBridges({ osm, index, cws, terrain, land, quality = {},
       if (barGap(d, s, sg)) continue;
       const x = q.x - q.tz * sg * (hw - 0.2), z = q.z + q.tx * sg * (hw - 0.2);
       if (network.check(x, z, 0.2, q.y + 1.0, q.y + 10.1, d)) {
-        lamps.push({ x, y: q.y + 1.0, z, nx: q.tz * sg, nz: -q.tx * sg });
+        lamps.push({ x, y: q.y + 1.0, deckY: q.y, z, nx: q.tz * sg, nz: -q.tx * sg });
       }
     }
     // barricade where the deck runs off the built map (and at a dead end in the air)
@@ -744,7 +758,7 @@ export function buildRealBridges({ osm, index, cws, terrain, land, quality = {},
   // ---------------------------------------------------------------- meshes
   const meshes = T.meshes({ deck: deckMat, conc: concMat, steel: steelMat }, { shadow: { conc: true, steel: true } });
   // lamps: pole + single arm + head, instanced
-  const lampPos = [];
+  const lampPos = [...underDeckLamps];
   if (lamps.length) {
     const pole = new THREE.CylinderGeometry(0.08, 0.13, 9, 6); pole.translate(0, 4.5, 0);
     const arm = new THREE.BoxGeometry(0.07, 0.07, 2.0); arm.translate(0, 8.95, 0.95);
@@ -753,8 +767,10 @@ export function buildRealBridges({ osm, index, cws, terrain, land, quality = {},
     const headMat = new THREE.MeshStandardMaterial({ color: 0x333333, emissive: 0xfff0dc, emissiveIntensity: 0 });
     onNight((n) => { headMat.emissiveIntensity = 0.2 + n * 15; });
     const mp = new THREE.InstancedMesh(mergeGeo([pole, arm]), metal, lamps.length), mh = new THREE.InstancedMesh(head, headMat, lamps.length), o = new THREE.Object3D();
-    lamps.forEach((l, i) => { o.position.set(l.x, l.y, l.z); o.rotation.set(0, Math.atan2(l.nx, l.nz), 0); o.updateMatrix(); mp.setMatrixAt(i, o.matrix); mh.setMatrixAt(i, o.matrix); lampPos.push([l.x + l.nx * 1.9, l.y + 8.8, l.z + l.nz * 1.9, 1]); });
+    lamps.forEach((l, i) => { o.position.set(l.x, l.y, l.z); o.rotation.set(0, Math.atan2(l.nx, l.nz), 0); o.updateMatrix(); mp.setMatrixAt(i, o.matrix); mh.setMatrixAt(i, o.matrix); lampPos.push([l.x + l.nx * 1.9, l.y + 8.8, l.z + l.nz * 1.9, 1, l.deckY]); });
     mp.castShadow = true;
+    mp.name = 'Flyover streetlight poles';
+    mh.name = 'Flyover streetlight heads';
     meshes.push(mp, mh);
   }
   // [rx-road] NHAI-style boards: shared atlases, galvanised posts / gantries (src/realmap/highway-signs.js)
@@ -763,7 +779,7 @@ export function buildRealBridges({ osm, index, cws, terrain, land, quality = {},
   if (trainGroup) meshes.push(trainGroup);
   for (const d of decks) { let x0 = 1e9, z0 = 1e9, x1 = -1e9, z1 = -1e9; for (const [x, z] of d.p) { x0 = Math.min(x0, x); x1 = Math.max(x1, x); z0 = Math.min(z0, z); z1 = Math.max(z1, z); } d.box = [x0, z0, x1, z1]; }
   const R = {
-    decks, links, linkIndex, network, jp, gsList, meshes, lampPos, rail,
+    decks, links, linkIndex, network, jp, gsList, meshes, lampPos, rail, deckMat,
     update: (t, dt) => { for (const f of ticks) f(t, dt); },
     routes() {
       const out=[];

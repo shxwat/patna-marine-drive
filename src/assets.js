@@ -9,16 +9,17 @@ import { SCORPIO_S11, SCORPIO_S11_CABIN, Z_BLACK, finishScorpioS11 } from './sco
 import { repaintModelPlate } from './plates.js';
 import { FORTUNER_CABIN } from './car-interior.js';
 import { loadFacadePBR } from './house-pbr.js';   // rx-houses: PBR facade scans (texture arrays)
+import { initPBRTextures } from './realmap/pbr-textures.js';
 import { lampKind, movingPart, buildAux, paintedLamps } from './vehicle-lamps.js';   // lights4
 
 // Real assets: Indian traffic pack (traffic.glb), scanned/modelled Indian people (skinned),
 // Mixamo clips (Xbot) retargeted onto them, Poly Haven PBR textures + HDRIs.
 
-// Bihar mix: Scorpio + Bolero everywhere, Thar/Fortuner for the show-offs, Swift/Baleno/Creta for families
+// Ambient Bihar fleet. Player-selectable models are listed separately.
 export const VARIANTS = {
   hatch: ['Swift', 'Baleno', 'Alto', 'Swift', 'Alto', 'Baleno'],
   sedan: ['Creta', 'Brezza', 'Ertiga', 'Swift', 'Innova', 'Creta', 'Ertiga'],
-  suv: ['Scorpio', 'Bolero', 'Scorpio', 'Bolero', 'Fortuner', 'ScorpioS11', 'Roxx', 'Scorpio', 'Innova', 'Brezza', 'ScorpioS11', 'Roxx', 'Scorpio'],
+  suv: ['Scorpio', 'Bolero', 'Scorpio', 'Bolero', 'ScorpioS11', 'Roxx', 'Scorpio', 'Innova', 'Brezza', 'ScorpioS11', 'Roxx', 'Scorpio'],
   auto: ['Auto', 'Erick', 'Auto', 'Erick', 'Auto'],
   bus: ['Bus'],
   truck: ['Truck'],
@@ -454,10 +455,8 @@ function pbrSet(name, anisotropy) {
 }
 function loadTextures(anisotropy, real) {
   A.tex.asphalt = pbrSet('asphalt_02', anisotropy);
-  if (!real) {
-    A.tex.pavers = pbrSet('concrete_pavers_02', anisotropy);
-    A.tex.brick = pbrSet('brick_pavement_02', anisotropy);
-  }
+  A.tex.pavers = pbrSet('concrete_pavers_02', anisotropy);
+  if (!real) A.tex.brick = pbrSet('brick_pavement_02', anisotropy);
   A.tex.concrete = pbrSet('brushed_concrete', anisotropy);
   A.tex.sand = pbrSet('coast_sand_01', anisotropy);
   A.tex.grass = pbrSet('grass_ground', anisotropy);
@@ -722,6 +721,7 @@ async function loadStreetKit(people) {
 
 export async function loadAll(renderer, quality = { high: true }, hero, real = false) {
   initAssetCache(renderer);
+  initPBRTextures(renderer, quality);
   const roadside = loadTextures(Math.min(renderer.capabilities.getMaxAnisotropy(), quality.high ? 16 : quality.low ? 4 : 8), real);
   progress('Loading Patna');
   const people = loadPeople();

@@ -1,6 +1,15 @@
 import * as THREE from '../../lib/three.module.min.js';
 import { GROUND } from './data.js';
-const BAY = 3.6, V_PER_M = 1 / (8 * 3.2);
+const V_PER_M = 1 / (8 * 3.2);
+const BAY_WIDTHS = [3.15, 3.55, 3.9, 4.25];
+const plainUV = Array.from({ length: 4 }, () => [0.007, 0.99]);
+
+function terraceLip(batch, ax, az, bx, bz, top, parapet, normal, color) {
+  const x = normal[0] * .16, z = normal[2] * .16, y = top + parapet;
+  const a = [ax, y, az], b = [bx, y, bz], c = [bx - x, y, bz - z], d = [ax - x, y, az - z];
+  batch.quad(a, b, c, d, [0, 1, 0], plainUV, color);
+  batch.quad(d, c, [c[0], top, c[2]], [d[0], top, d[2]], [-normal[0], 0, -normal[2]], plainUV, color);
+}
 // ---------------------------------------------------------------- buildings
 // rec: { pts (CCW), h, type, name, osm }
 // far LOD: one quad per wall, whole bays per wall (no stretching), inset `inset` m so the near detail
@@ -25,13 +34,24 @@ export function extrude(T, b, col, base = GROUND - 0.4, inset = 0) {
   let cx = 0, cz = 0; for (const p of pts) { cx += p[0]; cz += p[1]; } cx /= n; cz /= n;
   const B = T.get(cx, cz, 'bld');
   const parapet = b.spec ? Math.max(0, b.spec.parapet - 0.08) : b.type === 4 || b.type === 7 ? 0 : 0.9;
+  const seed = (Math.imul(Math.floor(cx * 2), 73856093) ^ Math.imul(Math.floor(cz * 2), 19349663)) >>> 0;
+  const bayWidth = BAY_WIDTHS[(seed >>> 7) & 3], rowOffset = ((seed >>> 12) & 7) / 8;
+  const terrace = parapet >= .35 && b.h >= 5.5 &&
+    ((cx - 33) ** 2 + (cz + 53) ** 2 < 190 ** 2 || (cx + 1780) ** 2 + (cz + 340) ** 2 < 210 ** 2);
+  const coping = terrace ? col.clone().multiplyScalar(.68) : null;
   for (let i = 0; i < n; i++) {
     const [ax, az] = pts[i], [bx, bz] = pts[(i + 1) % n], L = Math.hypot(bx - ax, bz - az);
     if (L < 0.05) continue;
-    const bays = Math.max(1, Math.round(L / BAY)), u0 = ((i * 3) % 8) / 8, u1 = u0 + bays / 8;
+    const bays = Math.max(1, Math.round(L / bayWidth)), u0 = ((seed + i * 3) & 7) / 8, u1 = u0 + bays / 8;
     const want = [(bz - az) / L, 0, -(bx - ax) / L];     // outward for CCW (x, z)
-    const v0 = (base - GROUND) * V_PER_M, v1 = (top + parapet - GROUND) * V_PER_M;
-    B.quad([ax, base, az], [bx, base, bz], [bx, top + parapet, bz], [ax, top + parapet, az], want, [[u0, v0], [u1, v0], [u1, v1], [u0, v1]], col);
+    const v0 = rowOffset + (base - GROUND) * V_PER_M, v1 = rowOffset + (top + parapet - GROUND) * V_PER_M;
+    const wallTop = terrace ? top : top + parapet;
+    const vTop = terrace ? v1 - parapet * V_PER_M : v1;
+    B.quad([ax, base, az], [bx, base, bz], [bx, wallTop, bz], [ax, wallTop, az], want, [[u0, v0], [u1, v0], [u1, vTop], [u0, vTop]], col);
+    if (terrace) {
+      B.quad([ax, top, az], [bx, top, bz], [bx, top + parapet, bz], [ax, top + parapet, az], want, plainUV, coping);
+      terraceLip(B, ax, az, bx, bz, top, parapet, want, coping);
+    }
   }
   // ground-floor shop fronts (shutters / open shops) on commercial buildings
   if (b.type === 3 || b.shop) {

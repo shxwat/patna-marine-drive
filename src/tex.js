@@ -120,30 +120,46 @@ export function kerbTexture(a = '#f2f2ec', b = '#1d1d1d') {
 export function facadeTextures() {
   const S = 512, cell = 64;
   const [c, g] = cv(S, S); const [e, ge] = cv(S, S);
-  g.fillStyle = '#ffffff'; g.fillRect(0, 0, S, S);
-  speckle(g, S, S, 30000, 0.12, 3);
-  // rain stains
-  for (let i = 0; i < 40; i++) { const x = rnd() * S; const gr = g.createLinearGradient(0, 0, 0, 60); gr.addColorStop(0, 'rgba(60,50,40,0.18)'); gr.addColorStop(1, 'rgba(60,50,40,0)'); g.fillStyle = gr; g.save(); g.translate(x, Math.floor(rnd() * 8) * cell + 50); g.fillRect(0, 0, 3 + rnd() * 6, 60); g.restore(); }
+  g.fillStyle = '#f2efe8'; g.fillRect(0, 0, S, S);
+  speckle(g, S, S, 36000, 0.17, 3);
+  // monsoon drip stains below roof & chajja bands
+  for (let i = 0; i < 65; i++) { const x = rnd() * S; const gr = g.createLinearGradient(0, 0, 0, 62); gr.addColorStop(0, 'rgba(42,36,28,0.28)'); gr.addColorStop(1, 'rgba(42,36,28,0)'); g.fillStyle = gr; g.save(); g.translate(x, Math.floor(rnd() * 8) * cell + 46); g.fillRect(0, 0, 2 + rnd() * 5, 62); g.restore(); }
   ge.fillStyle = '#000'; ge.fillRect(0, 0, S, S);
   const warm = ['#ffd28a', '#ffe3a8', '#fff2d8', '#e8f4ff', '#ffc070', '#bfe0ff'];
   for (let r = 0; r < 8; r++) for (let q = 0; q < 8; q++) {
     const x = q * cell, y = r * cell;
-    // floor slab line
-    g.fillStyle = 'rgba(0,0,0,0.12)'; g.fillRect(0, y + cell - 4, S, 3);
+    // floor slab line & plinth darkening on lower course
+    g.fillStyle = r === 7 ? 'rgba(35,30,24,0.22)' : 'rgba(28,24,20,0.16)';
+    g.fillRect(x, y + cell - 4, cell, r === 7 ? 8 : 4);
     const kind = rnd();
-    const wx = x + 14, wy = y + 16, ww = 36, wh = 30;
-    if (kind < 0.12) { // balcony
-      g.fillStyle = 'rgba(0,0,0,0.25)'; g.fillRect(x + 6, y + 40, 52, 4);
-      g.fillStyle = '#2a2c30'; g.fillRect(wx, wy, ww, wh); g.fillStyle = 'rgba(30,30,30,0.6)';
-      for (let k = 0; k < 6; k++) g.fillRect(x + 8 + k * 9, y + 44, 2, 16);
-    } else {
-      g.fillStyle = '#2a3038'; g.fillRect(wx, wy, ww, wh);
-      g.fillStyle = 'rgba(160,190,210,0.25)'; g.fillRect(wx + 2, wy + 2, ww / 2 - 3, wh - 4);
-      g.fillStyle = 'rgba(0,0,0,0.3)'; g.fillRect(wx - 3, wy - 4, ww + 6, 4); // chajja
-      g.fillStyle = 'rgba(40,40,40,0.5)'; for (let k = 0; k < 5; k++) g.fillRect(wx + 3 + k * 7, wy, 1.5, wh); // grill
+    const blank = (q === 0 && r === 0) || kind < .12;
+    const balcony = kind >= .12 && kind < .44;
+    const ww = balcony ? 44 : kind < .7 ? 30 : 40;
+    const wh = balcony ? 34 : kind < .7 ? 26 : 32;
+    const wx = x + (cell - ww) / 2, wy = y + (balcony ? 13 : 17);
+    if (blank) continue;
+    if (balcony) { // balcony with a recessed doorway and painted grille
+      g.fillStyle = 'rgba(0,0,0,0.38)'; g.fillRect(x + 6, y + 39, 52, 6);
+      g.fillStyle = '#2c3138'; g.fillRect(wx, wy, ww, wh);
+      g.fillStyle = '#cbc5b8'; g.fillRect(x + 8, y + 44, 48, 3);
+      g.fillStyle = '#aeaaa0'; g.fillRect(wx + ww * .64, wy + 2, ww * .29, wh - 3);
+      g.fillStyle = '#696963'; g.fillRect(x + 8, y + 38, 48, 2);
+      g.fillStyle = 'rgba(26,28,32,0.78)'; for (let k = 0; k < 7; k++) g.fillRect(x + 9 + k * 7, y + 40, 2, 10);
+      g.fillStyle = '#ccc5b8'; g.fillRect(x + 5, y + 49, 54, 3);
+    } else { // recessed framed window with deep sky gradient glass, chhajja shadow & security grill
+      g.fillStyle = 'rgba(18,16,14,0.36)'; g.fillRect(wx - 5, wy - 6, ww + 10, 6); // chajja overhang shadow
+      g.fillStyle = '#bfb9ae'; g.fillRect(wx - 2, wy - 2, ww + 4, wh + 4);       // window frame
+      const wg = g.createLinearGradient(0, wy, 0, wy + wh);
+      wg.addColorStop(0, '#3e4c58'); wg.addColorStop(1, '#1d2228');
+      g.fillStyle = wg; g.fillRect(wx, wy, ww, wh);
+      g.fillStyle = kind < 0.5 ? 'rgba(150,178,200,0.24)' : 'rgba(200,180,150,0.20)';
+      g.fillRect(wx + 2, wy + 2, ww / 2 - 3, wh - 4);
+      g.fillStyle = '#afa89c'; g.fillRect(wx + ww / 2 - 1, wy, 2, wh);
+      g.fillStyle = 'rgba(24,26,30,0.58)'; for (let k = 0; k < 5; k++) g.fillRect(wx + 3 + k * 7, wy, 1.4, wh);
+      g.fillStyle = 'rgba(0,0,0,0.22)'; g.fillRect(wx - 2, wy + wh + 1, ww + 4, 3);
     }
     if (rnd() < 0.18) { g.fillStyle = '#d8d8d2'; g.fillRect(wx + ww - 6, wy + wh - 10, 16, 12); } // AC unit
-    if (rnd() < 0.42) {
+    if (rnd() < 0.58) {
       ge.fillStyle = warm[(rnd() * warm.length) | 0]; ge.globalAlpha = 0.55 + rnd() * 0.45;
       ge.fillRect(wx + 1, wy + 1, ww - 2, wh - 2); ge.globalAlpha = 1;
       ge.fillStyle = 'rgba(0,0,0,0.5)'; for (let k = 0; k < 5; k++) ge.fillRect(wx + 3 + k * 7, wy, 1.5, wh);

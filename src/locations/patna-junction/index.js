@@ -14,14 +14,14 @@ import * as TX from '../../tex.js';
 import { rng } from '../../geo.js';
 import { waveMaterial } from '../../env/city-life.js';
 import { GROUND, ring } from '../../realmap/data.js';
-import { Tiles, Streamer } from '../../realmap/batch.js';
+import { Tiles, Streamer, lampSurface } from '../../realmap/batch.js';
 import { decodeStreets, decodeBuildings, buildStreets, buildStreetSurface, buildBuildings, buildTanks, placeSigns, buildSignMeshes, SpatialGrid } from '../../realmap/city.js';
 import { realHouses, specFor, centroid, pointIn } from '../../realmap/houses.js';
 import { facadePatch } from '../../house-pbr.js';
 import { soilMaterial, groundSet } from '../../ground-pbr.js';
 import { STREET_WIDTHS, clearOfRoads, clearLanes, roadFrame } from '../../realmap/network.js';
 import { OpenLane } from '../../realmap/lanes.js';
-import { concreteLook } from '../../realmap/road-look.js';
+import { asphaltLook, concreteLook, streetLook } from '../../realmap/road-look.js';
 import { buildFlyovers } from './flyovers.js';
 import { segDist, stationContacts, stationEntrance } from './contacts.js';
 import { toLocal, LAT0, LON0 } from './geo.js';
@@ -63,7 +63,7 @@ export async function build(scene, ctx = {}) {
   const stage = async (label, k) => { progress(label, k); await new Promise((r) => setTimeout(r, 0)); };
   const M = ctx.data || await loadData();
   const R = rng(20251209);
-  const W = { real: true, location: id, placeName: 'Station Road · Patna', shadowHalf: quality.low ? 60 : 110, obbs: [], grid: new Map(), circles: [], parked: [], nightSet: [], tick: [], lampPos: [], stallSpots: [], vendorSteam: [], cws: [], ghatZones: [] };
+  const W = { real: true, location: id, placeName: 'Station Road · Patna', shadowHalf: quality.low ? 48 : 80, obbs: [], grid: new Map(), circles: [], parked: [], nightSet: [], tick: [], lampPos: [], stallSpots: [], vendorSteam: [], cws: [], ghatZones: [] };
   const stats = W.stats = {};
   const onNight = (f) => W.nightSet.push(f);
   const wet = { value: 0 };
@@ -83,13 +83,13 @@ export async function build(scene, ctx = {}) {
 
   // ---------- materials ----------
   const groundMat = soilMaterial({ grass: 0.15, damp: 0.5, crack: 0.4, paths: 1, color: 0xa49c90, key: 'pjGround' });   // trodden urban dust, greyer than the river bank soil
-  const streetMat = pbrTop(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.9, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 }), A.tex.asphalt, 5, { k: 0.75, nor: 0.4, rough: 0.8, last: WET_MASK });
-  const deckMat = pbrTop(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.88 }), A.tex.asphalt, 5, { k: 0.7, nor: 0.4, rough: 0.8, last: WET_MASK });
+  const streetMat = streetLook({ low: !!quality.low });
+  const deckMat = asphaltLook({ mode: 'deck', wet, low: !!quality.low });
   const concMat = concreteLook();
   const facade = TX.facadeTextures();
   const bldMat = new THREE.MeshStandardMaterial({ map: facade.map, vertexColors: true, roughness: 0.92, emissive: 0xffffff, emissiveMap: facade.emissive, emissiveIntensity: 0 });
-  facadePatch(bldMat, 'far', { ground: GROUND, storey: 3.2, plinth: 0, low: !!quality.low });
-  onNight((n) => { bldMat.emissiveIntensity = n * 1.5; }); waveMaterial(bldMat);
+  facadePatch(bldMat, 'far', { ground: GROUND, storey: 3.2, plinth: 0, roof: A.tex.concrete.map, low: !!quality.low });
+  onNight((n) => { bldMat.emissiveIntensity = n * 1.5; }); waveMaterial(bldMat, { windows: true });
 
   // ---------- ground ----------
   {
@@ -106,8 +106,10 @@ export async function build(scene, ctx = {}) {
   if (M.streetMesh) ({ liftAt: streetLift } = buildStreetSurface(M.streetMesh, T, () => GROUND));
   else buildStreets(grade, T, () => GROUND);
   // ---------- flyovers and their ramps: deck, parapets, piers / ramp walls ----------
-  const { decks, deckSegs, deckAt } = buildFlyovers(raised,T);
+  const { decks, deckSegs, deckAt, muralMaterials, lampMeshes: flyoverLampMeshes, lampPos: flyoverLamps } = buildFlyovers(raised, T, onNight);
   stats.decks = deckSegs.length;
+  for (const m of flyoverLampMeshes || []) city.add(m);
+  if (flyoverLamps?.length) W.lampPos.push(...flyoverLamps);
 
   await stage('Raising the city', 2);
   // ---------- buildings ----------
@@ -166,7 +168,7 @@ export async function build(scene, ctx = {}) {
   for (const m of cityT.meshes({ bld: bldMat }, { shadow: { bld: true } })) { city.add(m); stream.add(m, 1600); }
   if (tanks.length) city.add(buildTanks(tanks));
   for (const m of buildSignMeshes(signs)) { city.add(m); onNight((n) => { m.material.emissiveIntensity = n * 0.55; }); }
-  for (const m of T.meshes({ street: streetMat, deck: deckMat, conc: concMat }, { shadow: { conc: true } })) { city.add(m); }
+  for (const m of T.meshes({ street: streetMat, deck: deckMat, conc: concMat, ...muralMaterials }, { shadow: { conc: true } })) { city.add(m); }
   stats.buildings = allB.length; stats.signs = signs.length;
 
   // ---------- colliders ----------
@@ -188,6 +190,7 @@ export async function build(scene, ctx = {}) {
   if (landmarks?.loadLandmarks) {
     try {
       const L = await landmarks.loadLandmarks(scene, { place: (n) => PLACES[n], quality, onNight, toLocal });
+      W.cycleRickshaws = L.cycleRickshaws;
       for (const c of L?.colliders || []) addCollider(c);
       if (L?.update) updaters.push(L.update);
       // the way in: from the porch steps through the booking hall onto platform 1 (the model is solid; a

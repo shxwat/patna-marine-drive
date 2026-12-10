@@ -18,6 +18,7 @@ import { vehicleCaster } from '../vehicle-shadows.js';
 import { Land, CW_IN, PARAPET, WATER_Y } from './data.js';
 import { buildPromenade, RoadFrame, PU0, PU1, PY, LEDGE, STAIR_END, STAIR_W } from './promenade.js';
 import { layoutChowpati, buildChowpati, chowDensity, stallLocal } from './chowpati.js';   // digha2
+import { streetCrowdLayout, streetThelaSpots } from './bailey-road.js';
 import { StateStore } from '../stream/state.js';   // sim14: persistent entity state
 
 const CH = 100;                 // crowd chunk length along the road (m)
@@ -153,13 +154,16 @@ export function realLife(scene, world, quality = {}) {
       stalls.push({ x, z, y: W.groundAt(x, z), th: yawX(-g.fx, -g.fz), s: f.s, u: f.u, face: Math.atan2(-g.fx, -g.fz), kind: 'ghat', ghat: q, label: LABELS[(R() * LABELS.length) | 0] });
     }
   }
-  for (const st of stalls) if (!st.chow) W.addOBB(st.x, st.z, 0.82, 1.22, st.th);   // chowpati.js adds its own
+  const streetFrontages = W.cityStreetActivity?.footways ?? [];
+  const roadsideStalls = W.unifiedCity ? streetThelaSpots(W, streetFrontages, quality) : [];
+  const vendorStalls = [...stalls, ...roadsideStalls];
+  for (const st of vendorStalls) if (!st.chow) W.addOBB(st.x, st.z, 0.82, 1.22, st.th);   // chowpati.js adds its own
   // the thela model (instanced, streamed) + its steam and lamps
-  installThelas(scene, W, stalls.filter((st) => !st.model || st.model === 'thela').map((st) => ({ x: st.x, z: st.z, y: st.y, yaw: st.th })));
+  installThelas(scene, W, vendorStalls.filter((st) => !st.model || st.model === 'thela').map((st) => ({ x: st.x, z: st.z, y: st.y, yaw: st.th })));
   buildChowpati(scene, W, chow, quality);
   { // boards on the promenade / ghat thelas, merged per label (the bank stalls get LifeFX boards)
     const byLabel = new Map();
-    for (const st of stalls) {
+    for (const st of vendorStalls) {
       if (st.kind === 'band' || (st.model && st.model !== 'thela')) continue;
       const g = new THREE.PlaneGeometry(1.93, 0.48).rotateY(st.th - Math.PI / 2);
       g.translate(st.x - 0.965 * Math.cos(st.th), st.y + 2.27, st.z + 0.965 * Math.sin(st.th));
@@ -240,6 +244,16 @@ export function realLife(scene, world, quality = {}) {
         bikes.push({ variant: bikeNames[(R() * bikeNames.length) | 0], x: p.x, y: PY, z: p.z, yaw: Math.atan2(p.tx, p.tz) - Math.PI / 2 - 0.5 + rr(-0.15, 0.15), seed: R() });
       }
     }
+    for (const st of roadsideStalls) {
+      if (!bikeNames.length) break;
+      for (const meters of [-3.1, -4.8]) {
+        const x = st.x + st.dx * meters, z = st.z + st.dz * meters;
+        if (W.streetCls(x, z, 1) >= 0 || W.containsBuilding?.(x, z, 1)) continue;
+        if (bikes.some((bike) => Math.hypot(bike.x - x, bike.z - z) < 2)) continue;
+        const yaw = Math.atan2(st.dx, st.dz) - st.side * 0.72;
+        bikes.push({ variant: bikeNames[(R() * bikeNames.length) | 0], x, y: W.walkAt(x, z, st.y), z, yaw, seed: R() });
+      }
+    }
     for (const b of bikes) W.addOBB(b.x, b.z, 0.42, 1.05, b.yaw);
     const rows = (list, bike) => {
       const by = {};
@@ -288,10 +302,13 @@ export function realLife(scene, world, quality = {}) {
 
   const layout = new RealCrowdLayout(W, prom, { bands, bandU, stalls, drift, ghats, parked, Fw, chairs: chow.chairs.filter((c) => c.seat), sellers: chow.extras.filter((e) => e.seller) }, quality);
   if (W.unifiedCity) {
+    const citySidewalks = [...(W.baileyRoad?.footways ?? []), ...streetFrontages];
+    const sidewalk = streetCrowdLayout(W, citySidewalks, quality, roadsideStalls);
     const stream = layout.stream.bind(layout);
     layout.stream = (crowd,focus,t) => {
       stream(crowd,focus,t);
       W.stationCrowd?.stream(crowd,focus,t);
+      sidewalk.stream(crowd, focus, t);
     };
     for (const method of ['decide','clamp','standY','toRail','areaOf']) {
       const original = layout[method].bind(layout);

@@ -104,15 +104,25 @@ export async function makeSky() {
       void main() {
         vec3 ray = normalize(direction);
         float altitude = asin(clamp(ray.y, -1., 1.));
-        // Both daylight grades share a horizon and clouds throughout the transition.
         float az = atan(ray.z, ray.x) * .15915494;
         vec2 uv = vec2(az - uSkyRot + .90802, clamp(altitude * .63661977, .001, .999));
-        vec3 day = uDay > .001 && uGold < .999 ? texture2D(daySky,uv).rgb * uSkyGain : vec3(0.);
-        vec3 light;
+        vec3 sunDir = normalize(uSun);
+        float mu = max(0., dot(ray, sunDir));
+        float zen = clamp(ray.y, 0., 1.);
+        float rayleigh = pow(1. - zen, 2.6);
+        float mie = pow(mu, 8.) * .42 + pow(mu, 36.) * .55;
+
+        vec3 day = vec3(0.);
         float cloudCover = 0.;
         if (uDay > .001 && uGold < .999) {
-          // the clear dome is a dusty grey-blue all the way up: deepen it away from the horizon
-          day *= mix(vec3(1.), vec3(.70, .90, 1.24), smoothstep(.04, .7, ray.y));
+          vec3 texDay = texture2D(daySky, uv).rgb * uSkyGain;
+          // Physically-inspired Rayleigh/Mie afternoon gradient: deep azure zenith -> warm dusty horizon
+          vec3 dayZenith = vec3(.085, .28, .66);
+          vec3 dayMid = vec3(.24, .50, .82);
+          vec3 dayHorizon = vec3(.78, .80, .82) + vec3(.14, .09, .03) * pow(mu, 3.);
+          vec3 physDay = mix(mix(dayMid, dayZenith, smoothstep(.18, .85, zen)), dayHorizon, rayleigh);
+          physDay += vec3(1.0, .92, .76) * mie * (.45 + .55 * (1. - zen));
+          day = mix(texDay, physDay, .62);
           if (ray.y > .004) {
             // one flat layer of cumulus a kilometre or two up; it packs together toward the horizon
             vec2 cp = ray.xz / (ray.y + .11) * .82 + uCloudDrift;
@@ -125,17 +135,26 @@ export async function makeSky() {
               vec2 toSun = normalize(uSun.xz + vec2(1e-4, 0.));
               float behind = smoothstep(edge, edge + .34, cFbm(cp + toSun * .16));
               float thick = smoothstep(edge + .05, edge + .42, dens);
-              float glow = pow(max(0., dot(ray, normalize(uSun))), 6.);
-              vec3 lit = mix(uCloudSun, vec3(dot(uCloudSun, vec3(.34))), .5) * (1.12 + .5 * glow);
-              vec3 shade = mix(day, vec3(dot(day, vec3(.33))), .6) * 1.05 + uCloudSun * .16;
+              float glow = pow(max(0., dot(ray, sunDir)), 6.);
+              vec3 lit = mix(uCloudSun, vec3(dot(uCloudSun, vec3(.34))), .45) * (1.15 + .5 * glow);
+              vec3 shade = mix(day, vec3(dot(day, vec3(.33))), .6) * 1.02 + uCloudSun * .14;
               vec3 cloud = mix(lit, shade, clamp(thick * .62 + behind * .38, 0., 1.) * mix(.72, .95, uCloud));
               day = mix(day, cloud, cloudCover * mix(.92, 1., uCloud));
             }
           }
         }
-        if (uGold > .999) light = texture2D(duskSky,uv).rgb;
+        // Rich golden-amber horizon glow transitioning into deep twilight indigo overhead
+        vec3 duskTex = texture2D(duskSky, uv).rgb;
+        vec3 duskZenith = vec3(.045, .075, .20);
+        vec3 duskMid = vec3(.28, .18, .32);
+        vec3 duskHorizon = mix(vec3(.62, .34, .22), vec3(1.12, .52, .16), pow(mu, 2.2));
+        vec3 physDusk = mix(mix(duskMid, duskZenith, smoothstep(.14, .72, zen)), duskHorizon, pow(1. - zen, 2.8));
+        physDusk += vec3(1.15, .58, .18) * pow(mu, 10.) * .55 * (1. - zen * .6);
+        vec3 dusk = mix(duskTex, physDusk, .58);
+        vec3 light;
+        if (uGold > .999) light = dusk;
         else if (uGold < .001) light = day;
-        else light = mix(day,texture2D(duskSky,uv).rgb,uGold);
+        else light = mix(day, dusk, uGold);
         if (uDay < .999) {
           float nu = az - uNightRot + .45446;
           // night dome turned for the stars; the baked moon and its halo are replaced by sky from
@@ -144,8 +163,9 @@ export async function makeSky() {
           float bake = smoothstep(.93,.995,dot(nray,BAKED_MOON));
           vec3 dark = texture2D(nightSky, vec2(nu, uv.y)).rgb;
           if (bake > 0.) dark = mix(dark, texture2D(nightSky, vec2(nu + .11, uv.y)).rgb, bake);
-          // stars and sky glow fade under cloud, haze and moonlight
-          dark *= mix(1., .55, uCloud) * uStars;
+          // stars and sky glow fade under cloud, haze and moonlight; deep #070b14 indigo sky base
+          vec3 nightBase = mix(vec3(.010, .016, .034), vec3(.004, .008, .018), smoothstep(.0, .6, zen));
+          dark = max(nightBase, dark * mix(1., .55, uCloud) * uStars);
           light = mix(dark, light, uDay);
         }
         // Indo-Gangetic dust: a thick, warm-grey haze band over the plain (same model as the fog).

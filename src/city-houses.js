@@ -458,9 +458,10 @@ export function patchWalls(mat, ground) {
         #endif`)
       .replace('#include <emissivemap_fragment>', `{
         vec4 emC = texture2D(emissiveMap, vEmissiveMapUv);
-        float lit = step(0.6, cHash(floor(vPW.xz / 2.7) + floor(vPW.y / 3.1) * vec2(7.13, 3.71)));
+        float lit = step(.35, cHash(floor(vPW.xz / 2.7) + floor(vPW.y / 3.1) * vec2(7.13, 3.71)));
         float lk = cHash(floor(vPW.xz / 2.7) * 1.31 + floor(vPW.y / 3.1) * vec2(2.9, 5.3));
-        vec3 bulb = lk < .55 ? vec3(.92, .97, 1.06) : lk < .85 ? vec3(1.08, .86, .6) : vec3(1.0, .7, .45);   // tube light / CFL / warm bulb
+        vec3 bulb = lk < .62 ? vec3(1., .47, .20) : vec3(1., .81, .64);
+        bulb *= mix(.5, 1.26, lk);
         totalEmissiveRadiance *= emC.rgb * bulb * lit * mix(1., .4 + 1.4 * dot(roomCol, vec3(.33)), roomM);
         totalEmissiveRadiance += roomCol * roomM * .3 * uRoomDay; }`)
       .replace('#include <metalnessmap_fragment>', `roughnessFactor = mix(roughnessFactor, .08, roomM * .9);

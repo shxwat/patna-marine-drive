@@ -62,12 +62,13 @@ const NOISE = `
 // weights r plaster / g brick / b concrete / a shutter, rest = keep the atlas colour), 'detail' (vertex colour
 // is the paint, all plaster) or 'far' (far LOD: facade map x vertex colour, no normal maps).
 // opts: { ground, storey, plinth, surf (texture, wall mode), low }
-export function facadePatch(mat, mode, { ground = 0, storey = 3.1, plinth = 0.45, surf = null, low = false } = {}) {
+export function facadePatch(mat, mode, { ground = 0, storey = 3.1, plinth = 0.45, surf = null, roof = null, low = false } = {}) {
   const prev = mat.onBeforeCompile;
   const U = {
     uFA: { value: FACADE.albedo }, uFN: { value: FACADE.normal },
     uFMean: { value: FACADE.means.length ? FACADE.means : LAYERS.map(() => new THREE.Vector3(0.5, 0.5, 0.5)) },
     uFS: { value: FACADE.scale }, uFGround: { value: ground }, uSurf: { value: surf },
+    uRoofMap: { value: roof },
   };
   mat.userData.facade = U;
   const wall = mode === 'wall', far = mode === 'far', nmap = !far && !low;
@@ -78,12 +79,21 @@ export function facadePatch(mat, mode, { ground = 0, storey = 3.1, plinth = 0.45
     if (!sh.vertexShader.includes('varying vec3 vPW;')) {
       sh.vertexShader = sh.vertexShader
         .replace('#include <common>', '#include <common>\nvarying vec3 vPW; varying vec3 vWN;')
-        .replace('#include <fog_vertex>', '#include <fog_vertex>\nvWN = normalize(mat3(modelMatrix) * objectNormal); vPW = (modelMatrix * vec4(transformed, 1.0)).xyz;');
+        .replace('#include <fog_vertex>', `#include <fog_vertex>
+          vec4 facadePoint = vec4(transformed, 1.);
+          vec3 facadeNormal = objectNormal;
+          #ifdef USE_INSTANCING
+            facadePoint = instanceMatrix * facadePoint;
+            facadeNormal = mat3(instanceMatrix) * facadeNormal;
+          #endif
+          vPW = (modelMatrix * facadePoint).xyz;
+          vWN = normalize(mat3(modelMatrix) * facadeNormal);`);
       sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 vPW; varying vec3 vWN;');
     }
     sh.fragmentShader = sh.fragmentShader
       .replace('#include <common>', `#include <common>
         uniform highp sampler2DArray uFA, uFN; uniform vec3 uFMean[5]; uniform float uFS[5]; uniform float uFGround;
+        uniform sampler2D uRoofMap;
         ${wall ? 'uniform sampler2D uSurf;' : ''}
         ${NOISE}
         vec4 fSA(int l, vec2 uv, vec2 dx, vec2 dy) { float s = uFS[l]; return textureGrad(uFA, vec3(uv * s, float(l)), dx * s, dy * s); }
@@ -124,10 +134,10 @@ export function facadePatch(mat, mode, { ground = 0, storey = 3.1, plinth = 0.45
         vec3 fCol = vec3(0.); vec3 fTn = vec3(0.); float fR = 0., fA = 0.;
         if (wP > .001) {
           vec3 pc;
-          if (fMpp < .07) {
+          if (fMpp < .07 ${far ? '|| length(vViewPosition) < 420.' : ''}) {
             vec4 a = fSA(0, fUV, fDX, fDY), a2 = fSA(0, fUV * .29 + vec2(.37, .61), fDX * .29, fDY * .29);
             vec3 det = mix(a.rgb, a2.rgb, .45) / uFMean[0];
-            pc = fPaint * mix(vec3(1.), det, .8);
+            pc = fPaint * mix(vec3(1.), det, ${far ? '.92' : '.8'});
             fR += mix(a.a, .92, .55) * wP;
           } else {
             pc = fPaint;
@@ -164,61 +174,42 @@ export function facadePatch(mat, mode, { ground = 0, storey = 3.1, plinth = 0.45
           ${nmap ? `if (fMpp < .055) { vec4 n = fSN(4, fUV, fDX, fDY); fTn += (n.xyz * 2. - 1.) * vec3(1.4, 1.4, 1.) * wS; fA += mix(1., n.a, .8) * wS; } else { fTn.z += wS; fA += .92 * wS; }` : 'fA += wS;'}
         }`}
         fCol += fAtl.rgb ${far ? '* fPaint' : ''} * wR; fTn += vec3(0., 0., 1.) * wR; fR += roughness * wR; fA += wR;
-        ${far ? `if (fHz > .5) {   // far roofs: flat cement terraces, each house its own shade, with a few damp stains
-          float tone = fNoise(vPW.xz * .031 + 4.1);
-          vec3 slab = mix(vec3(.10, .097, .09), vec3(.24, .23, .21), tone);
-          slab = mix(slab, fPaint * .32, .25 * step(.7, fNoise(vPW.xz * .019 + 8.)));   // some terraces are painted
-          float stain = smoothstep(.4, .85, fNoise(vPW.xz * .09 + 9.)) + (fMpp < .08 ? .5 * smoothstep(.55, .9, fNoise(vPW.xz * .4 + 2.)) : .1);
-          // black Sintex tanks and stair rooms read as dark dots from the air
-          vec2 tc = vPW.xz / 7.; vec2 ti = floor(tc); float th = fHash(ti * 1.7 + 3.1);
-          vec2 to = vec2(.3) + .4 * vec2(fHash(ti + 9.2), fHash(ti + 4.7));
-          float tank = step(.55, th) * (1. - smoothstep(.07, .1, length(fract(tc) - to)));
-          slab *= 1. - .85 * tank;
-          float detS = 1. - smoothstep(.02, .12, fMpp);
-          vec3 roofAlb = detS > .01 ? fSA(3, fW * .5, fDX * .5, fDY * .5).rgb / max(vec3(.05), uFMean[3]) : vec3(1.);
-          fCol = slab * mix(vec3(1.), roofAlb, .3 * detS) * mix(1., .7, clamp(stain, 0., 1.));
+        ${far && roof ? `if (fHz > .5) {   // far roofs: dark weathered RCC concrete slab / damp tar terraces
+          vec3 roofTex = texture2D(uRoofMap, vPW.xz / 2.9).rgb;
+          // Roof colour comes from the building. Keep each slab continuous across its footprint.
+          fCol = roofTex * mix(vec3(.78), .64 + .54 * fPaint, .66);
         }` : ''}
         fTN = normalize(fTn); fRg = fR; fAO = fA;
-        // ---- monsoon algae: black streaks hanging from every slab line and window sill
+        // ---- subtle weathering under slab lines (clean architectural restraint)
         float fG = 1. - wR * .7;
         float fS = (fHy - ${F(plinth)}) / ${F(storey)};
         float fBelow = (ceil(fS) - fS) * ${F(storey)};
-        float fAx = fW.x + (fFine > .01 ? .05 * sin(fHy * 2.1 + fW.x * .7) : 0.);
+        float fAx = fW.x + (fFine > .01 ? .04 * sin(fHy * 2.1 + fW.x * .7) : 0.);
         float fN1 = fFine > .005 ${wall ? '|| fAtl.a > .01' : ''} ? fNoise(vec2(fAx * 5.2, floor(fS) * 7.1 + fNF.x * 3. + fNF.z * 5.)) : .5;
         float fN2 = fNoise(vec2(fAx * 1.05, floor(fS) * 3.3 + 11.));
         float fN3 = fNoise(vec2(fAx * .55 + fNF.z * 4., floor(fS) * 5.3 + 2.));
-        float fLen = mix(.25, 2.4, fN2 * fN2) * (.6 + fArea * .8);
-        // broad soft smears under the slab / parapet, fine runs inside them up close
-        float fAlg = smoothstep(.45, .85, fN3) * exp(-fBelow / mix(.6, 2.8, fN2)) * .95;
-        fAlg += smoothstep(.45, .8, fN1) * exp(-fBelow / fLen) * (.3 + .5 * fN2) * mix(.35, 1., fFine) * smoothstep(.35, .6, fN3);
-        fAlg += exp(-fBelow / .12) * .25 * (.5 + .5 * fN1);
-        ${wall ? 'fAlg += fAtl.a * (.55 + .45 * fN1);' : ''}
-        fAlg *= (1. - fHz) * fG * (.6 + .8 * fArea);
-        // flat roofs and slab tops: black algae and dust patches
-        if (fHz * step(0., fNw.y) > .01) {
-          float rfN = fNoise(vPW.xz * .2 + 3.) * ${far ? '.2' : '.55'};
-          float rfC = smoothstep(.45, .85, fNoise(vPW.xz * .06 + 6.)) * .35;
-          float rfF = fMpp < .08 ? smoothstep(.6, .95, fNoise(vPW.xz * .9 + 1.)) * .2 : 0.;
-          fAlg += fHz * step(0., fNw.y) * (smoothstep(.38, .92, rfN / ${far ? '.2' : '.55'}) * ${far ? '.2' : '.55'} + rfC + rfF);
-        }
-        fCol = mix(fCol, fCol * vec3(.2, .21, .18), clamp(fAlg, 0., .85));
-        // ---- rising damp with a salt tide line, mud splashed at the foot
-        float fDh = .35 + .5 * fNoise(vec2(fW.x * .55, 3.7)) + (fMpp < .07 ? .12 * fNoise(vec2(fW.x * 3., 1.1)) : .06);
-        float fDamp = (1. - smoothstep(fDh - .3, fDh, fHy)) * (1. - fHz) * fG;
-        float fTide = smoothstep(.07, 0., abs(fHy - fDh)) * (1. - fHz) * fG;
-        fCol *= mix(vec3(1.), vec3(.56, .54, .48), fDamp);
-        fCol = mix(fCol, vec3(.60, .58, .53), fTide * .2);
-        fCol *= mix(vec3(1.), vec3(.80, .72, .60), (1. - smoothstep(0., .55, fHy)) * .5 * fG * (1. - fHz));
+        float fLen = mix(.18, 1.1, fN2 * fN2) * (.5 + fArea * .6);
+        float fAlg = smoothstep(.55, .9, fN3) * exp(-fBelow / mix(.3, 1.2, fN2)) * .35;
+        fAlg += smoothstep(.55, .85, fN1) * exp(-fBelow / fLen) * (.15 + .25 * fN2) * mix(.3, 1., fFine) * smoothstep(.4, .65, fN3);
+        fAlg += exp(-fBelow / .08) * .18 * (.5 + .5 * fN1);
+        ${wall ? 'fAlg += fAtl.a * (.35 + .35 * fN1);' : ''}
+        fAlg *= (1. - fHz) * fG * (.4 + .6 * fArea);
+        fCol = mix(fCol, fCol * vec3(.34, .34, .31), clamp(fAlg, 0., .45));
+        // ---- clean ground contact dust at plinth base
+        float fDh = .25 + .38 * fN3 + .08 * fN1;
+        float fDamp = (1. - smoothstep(.02, fDh, fHy)) * (1. - fHz) * fG;
+        fCol = mix(fCol, vec3(dot(fCol, vec3(.2126, .7152, .0722))), .14 * fDamp);
+        fCol *= mix(vec3(1.), vec3(.72, .68, .62), fDamp * .65);
         fCol *= mix(1., fAO, .7);
         diffuseColor.rgb *= fCol;`)
       .replace('#include <color_fragment>', wall ? '#include <color_fragment>' : '')   // wall: patchWalls (city-houses.js) does the rooms
       .replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>
-        roughnessFactor = clamp(fRg, .35, 1.);`)
+        roughnessFactor = mix(.68, .92, smoothstep(.27, .74, .62 * fRg + .25 * fN2 + .13 * fN1));`)
       .replace('#include <normal_fragment_maps>', nmap ? `#include <normal_fragment_maps>
         { vec3 wn = normalize(fT * fTN.x + fB * fTN.y + fNF * fTN.z);
           normal = normalize((viewMatrix * vec4(wn, 0.)).xyz); }` : '#include <normal_fragment_maps>');
   };
   const key = mat.customProgramCacheKey?.() || '';
-  mat.customProgramCacheKey = () => key + '|facade-' + mode + (nmap ? 'n' : '');
+  mat.customProgramCacheKey = () => key + '|facade-' + mode + (nmap ? 'n' : '') + (far && roof ? '|roof' : '');
   return mat;
 }

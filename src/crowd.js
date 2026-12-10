@@ -991,9 +991,14 @@ export class Crowd {
     const mix = this.hourMix(E.hour), crowd = Math.max(0, Math.min(1, E.crowd));
     // a few chai / sattu thelas open at dawn for the walkers (the rest open from 16:00)
     const hb = (a0, a1, b1, b0) => { const h = E.hour; return h < a0 || h > b0 ? 0 : h < a1 ? THREE.MathUtils.smoothstep(h, a0, a1) : h <= b1 ? 1 : 1 - THREE.MathUtils.smoothstep(h, b1, b0); };
-    const openOf = (k) => Math.max(E.open, 0.2 * hb(5, 5.6, 9, 10), 0.08 * hb(10, 10.5, 15.5, 16));
+    const openOf = () => Math.max(E.open, 0.2 * hb(5, 5.6, 9, 10), 0.08 * hb(10, 10.5, 15.5, 16));
+    const businessHours = hb(5.5, 7.5, 20.5, 23) * (1 - 0.65 * E.rain);
     const thrOf = (p) => {
       const k = this.kindOf(p);
+      // Pavement traffic stays active through the workday around markets and junctions.
+      if (p.ar === 'sidewalk') return k === 'keeper'
+        ? Math.max(openOf(), 0.85 * businessHours)
+        : Math.max(crowd * mix.walker, 0.58 * businessHours);
       if (k === 'keeper') return openOf();
       // customers only at an open thela, more of them the busier it is
       if (k === 'stall') return p.keeper && p.keeper.away ? 0 : Math.min(1, crowd * 1.3) * (p.keeper ? 1 : E.open);

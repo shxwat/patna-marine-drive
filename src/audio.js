@@ -8,6 +8,7 @@ import { clamp, powertrain } from './audio/powertrains.js';
 import { foley } from './audio/foley.js';
 
 const FILES = ['diesel', 'petrol', 'single', 'diesel-start', 'petrol-start', 'door', 'door-alt', 'handle', 'fortuner-diesel', 'fortuner-diesel-start'];
+const HORN_FILES = { auto: 'horn_auto', bike: 'horn_bike', bus: 'horn_bus_pressure', truck: 'horn_truck_musical' };
 const CONTROL_INTERVAL = 1 / 30;
 
 function reflections(ctx) {
@@ -72,6 +73,10 @@ export class Sound {
       } catch (error) { console.warn('Environmental audio unavailable', error); }
     }, 0);
     for (const file of FILES) this.load(file);
+    for (const file of Object.values(HORN_FILES)) {
+      this.load(file);
+      this.load(file + '_2');
+    }
   }
 
   async startEngines() {
@@ -323,6 +328,13 @@ export class Sound {
 
   horn(vehicle) {
     if (!this.on || this.paused || this.ctx?.state !== 'running' || this.shots.size >= 24) return;
+    const name = HORN_FILES[vehicle.type];
+    const take = (this.stats.events.horn || 0) % 2;
+    const sample = name && this.samples.get(take ? name + '_2' : name);
+    if (sample) {
+      this.play('horn', vehicle, .85, sample);
+      return;
+    }
     const { horn } = powertrain(vehicle), c = this.ctx, now = c.currentTime;
     const spatial = positional(this.listener, this.outside, 7);
     place(spatial, vehicle.x + Math.sin(vehicle.yaw) * 1.5, vehicle.y + .65, vehicle.z + Math.cos(vehicle.yaw) * 1.5);

@@ -8,6 +8,21 @@ import { ENV, listeners } from './env.js';
 import { sunPosition, moonPosition, moonIllumination, sunTimes, toDir, istParts, istToMs, fmtIST, phaseName, IST_OFFSET } from './astro.js';
 import { createLive, sampleHourly } from './live.js';
 
+// Linear lighting and exposure settings shared by the weather-driven render rig.
+export const PATNA_LIGHTING = Object.freeze({
+  skyFill: 0x6b93c9,
+  groundBounce: 0x524538,
+  dayExposure: 0.98,
+  duskExposure: 1.06,
+  nightExposure: 1.02,
+});
+
+export function aerialDensity(visibility, haze, gold, night, storm, fog, scale) {
+  const measured = Math.min(.02, 2.26 / Math.max(50, visibility));
+  return (Math.max(.000105, measured * (.68 + .32 * haze)) + gold * .00019
+    + night * .00086 + storm * .0021 + fog * .0012) * scale;
+}
+
 const DEG = Math.PI / 180;
 const clamp01 = (x) => x < 0 ? 0 : x > 1 ? 1 : x;
 const smooth = (a, b, x) => { const t = clamp01((x - a) / (b - a)); return t * t * (3 - 2 * t); };

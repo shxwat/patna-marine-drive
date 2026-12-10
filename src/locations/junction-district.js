@@ -41,7 +41,7 @@ export function junctionDistrict(scene, quality, world, materials) {
       const {stationProps,stationCrowdLayout}=await import('./patna-junction/life.js');
       const lighting=[];
       const [landmarks,map]=await Promise.all([
-        loadLandmarks(root,{quality}),
+        loadLandmarks(root,{quality,groundY:frame.position.y}),
         fetch(new URL('../../assets/locations/patna-junction/map.json',import.meta.url)).then(r=>{
           if(!r.ok)throw Error('Station road data '+r.status);
           return r.json();
@@ -54,8 +54,13 @@ export function junctionDistrict(scene, quality, world, materials) {
       const raised=decodeStreets(map.streets).flatMap((s,k)=>map.streetY[k] ?
         [{...s,y:map.streetY[k].map(v=>v/100),oneway:map.oneway[k]}] : []);
       const tiles=new Tiles(400);
-      const {deckAt}=buildFlyovers(raised,tiles);
-      for(const mesh of tiles.meshes(materials,{shadow:{conc:true}})){
+      const {deckAt,muralMaterials,lampMeshes,lampPos:flyoverLamps}=buildFlyovers(raised,tiles,fn=>lighting.push(fn));
+      for(const mesh of tiles.meshes({...materials,...muralMaterials},{shadow:{conc:true}})){
+        mesh.position.y-=GROUND;
+        mesh.updateMatrix();
+        root.add(mesh);
+      }
+      for(const mesh of lampMeshes || []){
         mesh.position.y-=GROUND;
         mesh.updateMatrix();
         root.add(mesh);
@@ -68,7 +73,7 @@ export function junctionDistrict(scene, quality, world, materials) {
       ensureSceneryRows(world);
       const boxes=[];
       const local={
-        lampPos:[], nightSet:lighting, tick:[], parked:[], state:world.state,
+        lampPos:[], nightSet:lighting, tick:[], parked:[], state:world.state, cycleRickshaws:landmarks.cycleRickshaws,
         groundAt:(x,z)=>world.terrainAt(origin.x+x,origin.z+z*scaleZ)-frame.position.y,
         walkAt:()=>null,
         addOBB(x,z,hw,hl,yaw){const box={x,z,hw,hl,yaw};boxes.push(box);return box},
@@ -98,8 +103,8 @@ export function junctionDistrict(scene, quality, world, materials) {
       world.stationCrowd=stationCrowdLayout(world,quality,{rail,baseY:frame.position.y,project},
         stalls.map(st=>{const [x,z]=project(st.x,st.z); return {...st,x,z}}));
       rail.trains.restore(timetable);
-      const lamps=[...(landmarks.lampPos||[]),...rail.lampPos,...forecourt.lampPos,...local.lampPos]
-        .map(([x,y,z,k])=>[origin.x+x,frame.position.y+y,origin.z+scaleZ*z,k]);
+      const lamps=[...(landmarks.lampPos||[]),...rail.lampPos,...forecourt.lampPos,...(flyoverLamps||[]),...local.lampPos]
+        .map(([x,y,z,k,s])=>[origin.x+x,frame.position.y+y,origin.z+scaleZ*z,k,s!==undefined?frame.position.y+s:undefined]);
       world.lampPos.push(...lamps);
       active={landmarks,root,rail,local,unregister,lighting,contacts,entrance,deckAt,lamps:new Set(lamps)};
       for(const fn of lighting)fn(night);

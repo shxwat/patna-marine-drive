@@ -17,6 +17,7 @@ import { Buckets, Geo, norm } from './rail-geo.js';
 import * as TX from './rail-tex.js';
 import { buildTrains } from './rail-trains.js';
 import { rng } from '../../geo.js';
+import { FOOTBRIDGE_AO } from '../../realmap/structure-ao.js';
 
 // ---- vertical datum (metres above the flat ground) ----
 export const H = {
@@ -156,7 +157,7 @@ export async function buildRail(scene, ctx = {}) {
     tactile: new THREE.MeshStandardMaterial({ map: tactT, roughness: 0.7, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 }),
     paint: new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.7, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1 }),
     steel: new THREE.MeshStandardMaterial({ vertexColors: true, metalness: 0.45, roughness: 0.55 }),
-    roof: new THREE.MeshStandardMaterial({ map: roofT.map, normalMap: roofT.normal, normalScale: new THREE.Vector2(1.2, 1.2), vertexColors: true, metalness: 0.35, roughness: 0.55, side: THREE.DoubleSide }),
+    roof: new THREE.MeshStandardMaterial({ map: roofT.map, normalMap: roofT.normal, normalScale: new THREE.Vector2(1.2, 1.2), vertexColors: true, metalness: 0.55, roughness: 0.42, envMapIntensity: 1.05, side: THREE.DoubleSide }),
     signs: new THREE.MeshStandardMaterial({ map: atlas.map, emissiveMap: atlas.map, emissive: 0xffffff, emissiveIntensity: 0.05, roughness: 0.6 }),
     led: new THREE.MeshBasicMaterial({ map: atlas.map, toneMapped: false }),
     glow: new THREE.MeshStandardMaterial({ vertexColors: true, emissive: 0xfff4e0, emissiveIntensity: 0.15, roughness: 0.4 }),
@@ -663,8 +664,9 @@ export async function buildRail(scene, ctx = {}) {
       gp.quad(q[0], q[3], q[2], q[1], 0xd8d2c4, [uv(q[0]), uv(q[3]), uv(q[2]), uv(q[1])], [0, 1, 0]);
       // steel plate girders under the deck edges
       const gs = B.get('steel', cx, cz);
+      const girder = new THREE.Color(0x6e665c).multiplyScalar(FOOTBRIDGE_AO);
       for (const side of [-1, 1]) {
-        gs.box(cx + nx * side * (FOB_W / 2 - 0.4), cz + nz * side * (FOB_W / 2 - 0.4), H.DECK - 1.45, H.DECK - 0.35, L2 / 2, 0.12, tx, tz, 0x6e665c, []);
+        gs.box(cx + nx * side * (FOB_W / 2 - 0.4), cz + nz * side * (FOB_W / 2 - 0.4), H.DECK - 1.45, H.DECK - 0.35, L2 / 2, 0.12, tx, tz, girder, []);
         // parapet (concrete) + mesh panel + roof posts
         gc.box(cx + nx * side * (FOB_W / 2 - 0.1), cz + nz * side * (FOB_W / 2 - 0.1), H.DECK, H.DECK + 1.15, L2 / 2, 0.1, tx, tz, 0xb7ae9e, []);
         for (let s = 1; s < L2; s += 4) {
@@ -673,12 +675,12 @@ export async function buildRail(scene, ctx = {}) {
         }
         gs.box(cx + nx * side * (FOB_W / 2 - 0.1), cz + nz * side * (FOB_W / 2 - 0.1), H.DECK + 1.9, H.DECK + 1.95, L2 / 2, 0.03, tx, tz, 0x7a6f62, []);
       }
-      // roof: shallow gable, brown-beige sheets (as seen from above)
+      // Shallow gabled footbridge roof in the red station livery.
       const gr = B.get('roof', cx, cz);
       for (const side of [-1, 1]) {
         const r0 = [cx - tx * L2 / 2, H.DECK + 3.9, cz - tz * L2 / 2], r1 = [cx + tx * L2 / 2, H.DECK + 3.9, cz + tz * L2 / 2];
         const e0 = [r0[0] + nx * side * (FOB_W / 2 + 0.3), H.DECK + 3.35, r0[2] + nz * side * (FOB_W / 2 + 0.3)], e1 = [r1[0] + nx * side * (FOB_W / 2 + 0.3), H.DECK + 3.35, r1[2] + nz * side * (FOB_W / 2 + 0.3)];
-        const col = new THREE.Color(0xc9a988);
+        const col = new THREE.Color(0xc15337);
         gr.quadN(r0, r1, e1, e0, [0, 1, 0], [0, 1, 0], [0, 1, 0], [0, 1, 0], col, col, col, col, [[0, 0], [0, L2], [FOB_W / 2, L2], [FOB_W / 2, 0]]);
         gs.beam([r0[0], H.DECK + 3.85, r0[2]], [r1[0], H.DECK + 3.85, r1[2]], 0.1, 0.1, 0x6a6058);
       }
@@ -773,7 +775,7 @@ export async function buildRail(scene, ctx = {}) {
       }
       // stair roof (follows the slope)
       const h0 = y0 + rise * Math.min(1, cum[i - 1] / run) + 3.3, h1 = y0 + rise * Math.min(1, cum[i] / run) + 3.3;
-      const gr = B.get('roof', ax, az), col = new THREE.Color(0xc9a988);
+      const gr = B.get('roof', ax, az), col = new THREE.Color(0xc15337);
       const r = [[ax - nx * (W / 2 + 0.4), h0, az - nz * (W / 2 + 0.4)], [bx - nx * (W / 2 + 0.4), h1, bz - nz * (W / 2 + 0.4)], [bx + nx * (W / 2 + 0.4), h1, bz + nz * (W / 2 + 0.4)], [ax + nx * (W / 2 + 0.4), h0, az + nz * (W / 2 + 0.4)]];
       gr.quadN(r[0], r[1], r[2], r[3], [0, 1, 0], [0, 1, 0], [0, 1, 0], [0, 1, 0], col, col, col, col, [[0, 0], [0, len], [W, len], [W, 0]]);
       // stair side colliders on the platform (the low end is open)

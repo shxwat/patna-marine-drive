@@ -14,6 +14,9 @@ import bpy
 import numpy as np
 from mathutils import Vector
 
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from vertex_ao import bake_vertex_ao
+
 
 PALETTE = {
     "asphalt": ((0.217, 0.206, 0.194), 0.85, 0.23, "grain"),
@@ -450,6 +453,8 @@ def main():
         bpy.ops.wm.read_factory_settings(use_empty=True)
         b = Builder(("veh_" if name in VEHICLES else "") + name, tuple(baked_images(args.size)))
         MODULES[name](b)
+        if name == 'road_flyover':
+            bake_vertex_ao(b.root, distance=1.8)
         file = args.output / (name + ".glb")
         flags = dict(filepath=str(file), export_format="GLB", export_draco_mesh_compression_enable=True,
                      export_draco_mesh_compression_level=6, export_apply=True, export_extras=True,
@@ -462,6 +467,10 @@ def main():
         gltf = json.loads(raw[20:20+n])
         if "KHR_draco_mesh_compression" not in gltf.get("extensionsUsed", []):
             raise RuntimeError(f"Draco was unavailable for {file.name}")
+        if name == 'road_flyover':
+            primitives = [part for mesh in gltf['meshes'] for part in mesh['primitives']]
+            if any('COLOR_0' not in part['attributes'] for part in primitives):
+                raise RuntimeError('The flyover mesh lost its baked AO vertex colors')
         if name == 'riverbank_ghat':
             sand = next(mesh for mesh in gltf['meshes'] if mesh['name'] == 'Diyaara alluvial surface')
             if 'COLOR_0' not in sand['primitives'][0]['attributes']:

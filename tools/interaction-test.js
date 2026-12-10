@@ -11,7 +11,7 @@ async function fixture(name) {
   const vehicles = { bike: 'Motorbike_02', scooter: 'Motorbike_03', fortuner: 'Fortuner', rickshaw: 'Erick', sealed: 'Thar' };
   const vehicle = vehicles[name] || 'ScorpioS11';
   const real = name.startsWith('simulation-') && name !== 'simulation-police';
-  const density = name === 'simulation-traffic' ? 28 : name === 'takeover' ? 24 : 0;
+  const density = name === 'simulation-bailey' ? 44 : name === 'simulation-traffic' ? 28 : name === 'takeover' ? 24 : 0;
   game.src='../?capture=1&map='+(real?'real':'compact')+'&mode=custom&time=day&q=low&traffic='+density+'&z=-946&car='+vehicle;
   await new Promise((resolve,reject)=>{
     const start=performance.now();

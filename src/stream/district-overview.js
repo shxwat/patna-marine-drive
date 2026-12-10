@@ -7,6 +7,7 @@ export class DistrictOverview {
     this.records = records;
     this.cells = new Map();
     for (let i = 0; i < records.length; i += 6) {
+      if (records[i + 4] === 0) continue;
       for (let x = Math.floor(records[i]/1000); x <= Math.floor(records[i+2]/1000); x++)
         for (let z = Math.floor(records[i+1]/1000); z <= Math.floor(records[i+3]/1000); z++) {
           const key = x * 100003 + z;
@@ -22,6 +23,7 @@ export class DistrictOverview {
     for (const [field, r] of [['proxy',this.records], ['coarse',clusters]]) {
       const groups = new Map();
       for (let i = 0; i < r.length; i += 6) {
+        if (r[i + 4] <= 0) continue;
         const code = r[i+5], key = (code >> 16) + ':' + ((code << 16) >> 16);
         if (!groups.has(key)) groups.set(key, []);
         groups.get(key).push(i);

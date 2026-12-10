@@ -84,14 +84,15 @@ export function screenEffects(renderer, compact, force, options = {}) {
     pixel: { value: new THREE.Vector2() }, aoPixel: { value: new THREE.Vector2(1, 1) },
     glow1Pixel: { value: new THREE.Vector2() },
     projection: { value: new THREE.Matrix4() }, inverseProjection: { value: new THREE.Matrix4() }, inverseView: { value: new THREE.Matrix4() },
-    ...WU, wet: { value: 0 }, aoStrength: { value: 0 }, exposure: { value: 1 }, bloom: { value: .4 }, grade: { value: 1 }, warmth: { value: 0 },
+    ...WU, wet: { value: 0 }, aoStrength: { value: 0 }, toneMappingExposure: { value: 1 }, bloom: { value: .4 }, grade: { value: 1 }, warmth: { value: 0 },
   };
   const material = pass(`
     varying vec2 screenUV;
     uniform sampler2D source, depth, aoMap, glow0, glow1, glow2;
     uniform vec2 pixel, aoPixel, glow1Pixel;
     uniform mat4 projection, inverseProjection, inverseView;
-    uniform float wet, aoStrength, exposure, bloom, grade, warmth;
+    uniform float wet, aoStrength, bloom, grade, warmth;
+    #include <tonemapping_pars_fragment>
     ${WET_DECL}
     ${WET_GLSL}
 
@@ -158,21 +159,6 @@ export function screenEffects(renderer, compact, force, options = {}) {
       }
       return vec3(0.);
     }
-    vec3 agxContrast(vec3 x){
-      vec3 x2 = x * x, x4 = x2 * x2;
-      return 15.5 * x4 * x2 - 40.14 * x4 * x + 31.96 * x4 - 6.868 * x2 * x + .4298 * x2 + .1191 * x - .00232;
-    }
-    // AgX, as three.js applies it when it draws straight to the screen
-    vec3 toneMap(vec3 color){
-      const mat3 toRec2020 = mat3(vec3(.6274, .0691, .0164), vec3(.3293, .9195, .0880), vec3(.0433, .0113, .8956));
-      const mat3 fromRec2020 = mat3(vec3(1.6605, -.1246, -.0182), vec3(-.5876, 1.1329, -.1006), vec3(-.0728, -.0083, 1.1187));
-      const mat3 inset = mat3(vec3(.856627153315983, .137318972929847, .11189821299995), vec3(.0951212405381588, .761241990602591, .0767994186031903), vec3(.0482516061458583, .101439036467562, .811302368396859));
-      const mat3 outset = mat3(vec3(1.1271005818144368, -.1413297634984383, -.14132976349843826), vec3(-.11060664309660323, 1.157823702216272, -.11060664309660294), vec3(-.016493938717834573, -.016493938717834257, 1.2519364065950405));
-      color = inset * (toRec2020 * (color * exposure));
-      color = clamp((log2(max(color, 1e-10)) + 12.47393) / 16.5, 0., 1.);
-      color = outset * agxContrast(color);
-      return clamp(fromRec2020 * pow(max(vec3(0.), color), vec3(2.2)), 0., 1.);
-    }
     void main(){
       vec2 uv = screenUV;
       vec4 scene = texture2D(source, uv);
@@ -219,17 +205,17 @@ export function screenEffects(renderer, compact, force, options = {}) {
         + (texture2D(glow1, uv + vec2(glow1Pixel.x, 0.)).rgb + texture2D(glow1, uv - vec2(glow1Pixel.x, 0.)).rgb
          + texture2D(glow1, uv + vec2(0., glow1Pixel.y)).rgb + texture2D(glow1, uv - vec2(0., glow1Pixel.y)).rgb) * .165;
       vec3 glowSum = texture2D(glow0, uv).rgb * .18 + g1 * .34 + texture2D(glow2, uv).rgb * .48;
-      color += glowSum * (bloom * .62) / exposure;
+      color += glowSum * (bloom * .62) / max(.001, toneMappingExposure);
       // camera white balance: a touch warm
       color = mix(color, color * vec3(1.025, 1., .965), grade);
       // golden hour: the low sun's amber over everything, more in the shadows' lift than in the highlights
-      color *= mix(vec3(1.), vec3(1.12, .99, .8), warmth);
-      color = toneMap(color);
-      // AgX leaves the picture flat: an S-curve for contrast, then colour brought back, the muted colours most
-      color = mix(color, color * color * (3. - 2. * color), .3 * grade);
+      color *= mix(vec3(1.), vec3(1.065, 1., .91), warmth);
+      color = AgXToneMapping(color);
+      // Mild display contrast, with a little desaturation in already vivid colours.
+      color = mix(color, color * color * (3. - 2. * color), .21 * grade);
       float luma = dot(color, vec3(.2126, .7152, .0722));
       float chroma = max(color.r, max(color.g, color.b)) - min(color.r, min(color.g, color.b));
-      color = max(vec3(0.), mix(vec3(luma), color, 1. + grade * (.06 + .16 * (1. - smoothstep(0., .5, chroma)))));
+      color = max(vec3(0.), mix(vec3(luma), color, .96 - grade * .10 * smoothstep(.16, .60, chroma)));
       color = mix(color * 12.92, 1.055 * pow(color, vec3(1. / 2.4)) - .055, step(vec3(.0031308), color));
       gl_FragColor = vec4(color, dot(color, vec3(.299, .587, .114)));
     }`, uniforms);
@@ -328,7 +314,7 @@ export function screenEffects(renderer, compact, force, options = {}) {
     uniforms.inverseProjection.value.copy(camera.projectionMatrixInverse);
     uniforms.inverseView.value.copy(camera.matrixWorld);
     uniforms.wet.value = budget > 1 && !force ? 0 : wet;
-    uniforms.exposure.value = bright.exposure.value = renderer.toneMappingExposure;
+    uniforms.toneMappingExposure.value = bright.exposure.value = renderer.toneMappingExposure;
     finish.time.value = performance.now() * .001;
     const previous = renderer.getRenderTarget(), cleared = renderer.autoClear;
     renderer.setRenderTarget(target);
@@ -338,7 +324,7 @@ export function screenEffects(renderer, compact, force, options = {}) {
     const ao = (force || budget === 0) ? ensureAO(camera, w, h) : null;
     if (ao) {
       ao.render(renderer, null, target);
-      uniforms.aoMap.value = ao.gtaoMap; uniforms.aoStrength.value = .85;
+      uniforms.aoMap.value = ao.gtaoMap; uniforms.aoStrength.value = 1.02;
       uniforms.aoPixel.value.set(1 / ao.width, 1 / ao.height);
     } else uniforms.aoStrength.value = 0;
     renderer.autoClear = false;
