@@ -317,7 +317,9 @@ const cN = { hs: new THREE.Color(0x283854), hg: new THREE.Color(0x10131c), fog: 
 const cD = { hs: new THREE.Color(PATNA_LIGHTING.skyFill), hg: new THREE.Color(PATNA_LIGHTING.groundBounce), fog: new THREE.Color().setRGB(.60, .63, .67) };
 const cG = { hs: new THREE.Color(0xc8b29a), hg: new THREE.Color(0x745f4d), fog: new THREE.Color(0xdc9d6e), sun: new THREE.Color(0xff9a4e) };
 const tmpC = new THREE.Color(), sunDir = new THREE.Vector3().copy(SUN_DAY);
-const stormColor = new THREE.Color(0x747e84), winterColor = new THREE.Color(0xa6acae);
+const stormColor = new THREE.Color(0x747e84), winterColor = new THREE.Color(0xa6acae), stormFog = new THREE.Color(), tmpGlow = new THREE.Color();
+// sodium and LED street light scattered back off a low cloud base or rain over Patna (linear)
+const cityGlow = new THREE.Color().setRGB(.115, .062, .028);
 const moonColor = new THREE.Color(0x9fb4d8), rainTint = new THREE.Color(), rainDay = new THREE.Color(.55, .64, .72), rainNight = new THREE.Color(.13, .155, .2);
 const flashDir = new THREE.Vector3(), lightDir = new THREE.Vector3(.3, 1, .2).normalize();
 let lampN = 0, lightingNight = -1, lightingGold = -1, lastFlash = 0;
@@ -365,6 +367,10 @@ function applyNight() {
   skyU.uMoon.value.fromArray(ENV.moon.dir);
   skyU.uMoonLit.value = ENV.moon.illumination; skyU.uMoonCos.value = 2 * ENV.moon.illumination - 1;
   skyU.uCloud.value = ENV.cloud;
+  // the monsoon deck closes in with cloud cover and rain; the city's lights glow on its base after dark
+  skyU.uDeck.value = Math.max(smoothstep(.5, .92, ENV.cloud) * (.55 + .45 * smoothstep(.02, .4, ENV.rain)), ENV.storm);
+  skyU.uRain.value = ENV.rain;
+  skyU.uCityGlow.value.copy(cityGlow).multiplyScalar(ENV.lightsOn * (1 - skyU.uDay.value * .85) * (.35 + .65 * skyU.uDeck.value));
   {
     // the cloud layer rides the wind (windDir is where it blows from)
     const now = performance.now() / 1000, dt = Math.min(.25, now - (applyNight.at ?? now)), to = (ENV.windDir + 180) * DEG;
@@ -418,8 +424,10 @@ function applyNight() {
   // the haze glows toward whichever light is up
   const hx = sunAlt > -6 * DEG ? ENV.sun.dir : ENV.moon.dir, hl = Math.hypot(hx[0], hx[2]) || 1;
   FOG_SUN_DIR.x = hx[0] / hl; FOG_SUN_DIR.y = 0; FOG_SUN_DIR.z = hx[2] / hl;
+  // rain air: grey by day; after dark it is lit only by the city, so it stays dark with a warm cast
+  stormFog.copy(stormColor).multiplyScalar(1 - n * .86).add(tmpGlow.copy(cityGlow).multiplyScalar(n * lampN * .55));
   scene.fog.color.copy(tmpC.copy(cD.fog).lerp(cG.fog,g).lerp(cN.fog,n))
-    .lerp(stormColor,storm*.62).lerp(winterColor,winter*(1-n*.75));
+    .lerp(stormFog,storm*.62).lerp(winterColor,winter*(1-n*.75));
   // fog density from the visibility (Koschmieder: ~2% contrast at the visibility distance)
   scene.fog.density = aerialDensity(ENV.visibility, ENV.haze, g, n, storm, winter, DAY.fog / .00048);
   skyU.uHaze.value.copy(scene.fog.color);

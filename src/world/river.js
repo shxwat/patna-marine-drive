@@ -145,11 +145,13 @@ export function riverSurface(normalMap, sky, shore, depth = null, { part = 0, fl
           // the slope variance the mip chain averages away goes into roughness: far water = broad soft glint
           waterRough = clamp(sqrt(0.0036 + fp * 0.010 * wind + 0.0025 * gust + uWetR * 0.012), 0.06, 0.36);
           // ---- body: opaque silt, colour from depth (sand under the first hand-span, then turbid khaki)
-          vec3 silt = mix(vec3(0.205, 0.190, 0.130), vec3(0.128, 0.160, 0.118), smoothstep(0.3, 0.7, plume));   // silt brown <-> river green
+          // turbid water scatters back far less light than the sand around it (water-leaving reflectance ~5-12 %),
+          // so even under a high clear sun the river stays a darker khaki than its banks
+          vec3 silt = mix(vec3(0.125, 0.112, 0.078), vec3(0.078, 0.098, 0.074), smoothstep(0.3, 0.7, plume));   // silt brown <-> river green
           silt *= 0.86 + 0.28 * streak;
           // [wet] the monsoon flood carries far more silt: the whole river turns a milky khaki brown
           float flood = smoothstep(3.0, 6.0, uWetAbs) * (1.0 - puddle);
-          silt = mix(silt, vec3(0.235, 0.198, 0.135) * (0.9 + 0.2 * streak), flood * 0.6);
+          silt = mix(silt, vec3(0.150, 0.122, 0.080) * (0.9 + 0.2 * streak), flood * 0.6);
           silt = mix(silt, vec3(0.070, 0.100, 0.085), smoothstep(1.0, 5.5, depth) * 0.62 * (1.0 - flood * 0.8));   // deep channel: darker and greener
           vec3 bed = vec3(0.215, 0.178, 0.125);         // wet sand seen through ~10 cm of muddy water
           vec3 body = mix(bed, silt, 1.0 - exp(-max(depth, 0.0) * 9.0));
@@ -167,6 +169,10 @@ export function riverSurface(normalMap, sky, shore, depth = null, { part = 0, fl
           #if WATER_DEPTHMAP == 0 && WATER_BANK == 0
             waterFoam = 0.0;
           #endif
+          // the body is lit as a diffuse surface, but only the light that refracts in, scatters off the silt and
+          // gets back out leaves the water: a few percent. Without this the clear midday sun lit the river as
+          // bright as the sand bars and it read as dry land.
+          body *= 0.42;
           diffuseColor.rgb = mix(body, vec3(0.36, 0.33, 0.28), waterFoam);
           waterRough = mix(waterRough, 0.8, waterFoam);
         }`)

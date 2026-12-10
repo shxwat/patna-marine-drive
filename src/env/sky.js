@@ -80,6 +80,9 @@ export async function makeSky() {
     // fair-weather cumulus drawn over the clear day dome: uCloudDrift is how far the wind has carried the
     // layer, uCloudSun the colour of the sunlight on it
     uCloudDrift: { value: new THREE.Vector2() }, uCloudSun: { value: new THREE.Color(1, .97, .92) },
+    // monsoon deck: uDeck is how much of the sky the low nimbostratus covers (0 fair .. 1 solid),
+    // uRain draws rain shafts under it, uCityGlow the sodium/LED light of the city on its base at night
+    uDeck: { value: 0 }, uRain: { value: 0 }, uCityGlow: { value: new THREE.Color(0, 0, 0) },
   };
   const material = new THREE.ShaderMaterial({
     uniforms, side: THREE.BackSide, depthWrite: false, fog: false,
@@ -92,8 +95,8 @@ export async function makeSky() {
     fragmentShader: `varying vec3 direction;
       uniform sampler2D daySky, duskSky, nightSky;
       uniform float uDay, uGold, uStorm, uFlash, uHazeAmount, uHazeFall, uSkyGain;
-      uniform float uSkyRot, uNightRot, uMoonLit, uMoonCos, uCloud, uStars;
-      uniform vec3 uSun, uHaze, uMoon, uFlashDir, uSunDisc, uCloudSun;
+      uniform float uSkyRot, uNightRot, uMoonLit, uMoonCos, uCloud, uStars, uDeck, uRain;
+      uniform vec3 uSun, uHaze, uMoon, uFlashDir, uSunDisc, uCloudSun, uCityGlow;
       uniform vec2 uCloudDrift;
       float cHash(vec2 p){ p = fract(p * vec2(.1031, .1030)); p += dot(p, p.yx + 33.33); return fract((p.x + p.y) * p.x); }
       float cNoise(vec2 p){ vec2 i = floor(p), f = fract(p); f = f * f * (3. - 2. * f);
@@ -205,13 +208,47 @@ export async function makeSky() {
           float halo = exp(-(1.-md)*900.) * .35 + exp(-(1.-md)*90.) * .08;
           light += vec3(.62,.70,.82) * halo * uMoonLit * (1.-uDay) * above * (1.-uStorm*.8) * (1.-uCloud*.6);
         }
-        vec3 overcast = mix(vec3(.31,.37,.41),vec3(.065,.090,.13),max(0.,ray.y));
-        light = mix(light, overcast * (.22+.78*uDay),uStorm*.84);
+        // Monsoon nimbostratus: a low deck (~1 km) of slate cloud with darker, thicker bellies, paler thin
+        // patches and ragged scud racing underneath. Light from the clear air beyond the deck's edge
+        // brightens the horizon band, rain hangs from it in grey shafts, and at night the city lights
+        // its base a dull orange. Replaces the flat overcast gradient.
+        float deckDens = 0.;
+        if (uDeck > .001) {
+          float h = max(ray.y, 0.);
+          vec2 dp = ray.xz / (h + .07) * .42 + uCloudDrift * 1.4;
+          float base = cFbm(dp * .55);
+          float detail = cFbm(dp * 2.3 + vec2(3.7, 1.3));
+          deckDens = clamp(base * .95 + (detail - .5) * .55 - .12 + uStorm * .18, 0., 1.);
+          vec2 sp = ray.xz / (h + .035) * 1.25 + uCloudDrift * 3.6;
+          float scud = smoothstep(.56, .78, cFbm(sp + 11.3)) * smoothstep(.015, .2, h);
+          float thick = smoothstep(.25, .85, deckDens);
+          // daylight through the deck: grey-white where thin, slate in the bellies; storms go darker and bluer
+          vec3 dayLit = mix(vec3(.50, .54, .58), uCloudSun * vec3(.50, .50, .52), uGold * .42);
+          vec3 dayBelly = mix(vec3(.155, .18, .21), vec3(.085, .10, .125), uStorm) * mix(vec3(1.), uCloudSun * 1.1, uGold * .28);
+          vec3 deckCol = mix(dayLit, dayBelly, thick) * mix(1., .62, uStorm * thick);
+          deckCol = mix(deckCol, dayBelly * .78, scud * .8);
+          // the horizon band: light that gets in under the deck from far away
+          float under = exp(-h * 7.5);
+          deckCol = mix(deckCol, uHaze * 1.05, under * .55);
+          // at sunset the low sun finds the gap under the deck: a warm band on the horizon toward it
+          deckCol += uCloudSun * vec3(1., .62, .32) * pow(s, 5.) * exp(-h * 10.) * uGold * uDay * (1. - uStorm * .7) * .55;
+          deckCol = mix(deckCol, uHaze, exp(-h * 28.) * .7);   // melts into the haze at the horizon
+          // night: no daylight, only the city on the base (brighter low over the city, patchy with thickness)
+          vec3 nightCol = vec3(.012, .015, .021) + uCityGlow * (.55 + .45 * thick) * (.45 + .55 * under) + uCityGlow * scud * .25;
+          deckCol = mix(nightCol, deckCol, uDay);
+          // rain shafts: grey curtains hanging from the deck, densest low in the sky
+          if (uRain > .02) {
+            float shaft = smoothstep(.42, .75, cNoise(vec2(az * 46. + uCloudDrift.x * 9., h * 3.))) * smoothstep(.35, .7, cNoise(vec2(az * 11. - 3.1, 0.)));
+            deckCol = mix(deckCol, mix(uHaze, deckCol, .45) * .92, shaft * exp(-h * 5.) * uRain * .7);
+          }
+          float cover = mix(smoothstep(.2, .55, deckDens + scud * .3), 1., smoothstep(.6, 1., uDeck));
+          light = mix(light, deckCol, cover * smoothstep(0., .35, uDeck));
+        }
         if (uFlash > 0.) {
           // lightning lights the cloud deck from inside: brightest toward the strike, shaped by the
-          // cloud forms of the dusk dome (whiter texels = cloud)
+          // deck (thick cloud) or, without one, the cloud forms of the dusk dome (whiter texels = cloud)
           vec3 cl = texture2D(duskSky, uv).rgb;
-          float cloudy = clamp((min(cl.r,min(cl.g,cl.b)) / max(.02,max(cl.r,max(cl.g,cl.b))) - .55) * 3., 0., 1.);
+          float cloudy = mix(clamp((min(cl.r,min(cl.g,cl.b)) / max(.02,max(cl.r,max(cl.g,cl.b))) - .55) * 3., 0., 1.), deckDens, step(.001, uDeck));
           float toward = pow(max(0.,dot(ray, uFlashDir)), 3.);
           light += uFlash * vec3(.48,.59,.75) * ((.35+.25*low) + toward * (1.2 + 1.6*cloudy) * (.5+.5*uStorm));
         }
@@ -231,8 +268,8 @@ export async function makeSky() {
 // sunlit dusty ground, so the image-based fill matches what the player sees. The sun
 // disc itself is left to the shadow-casting DirectionalLight.
 export function bakeDayEnvironment(renderer, sky, uniforms, ground) {
-  const saved = { day: uniforms.uDay.value, gold: uniforms.uGold.value, storm: uniforms.uStorm.value, flash: uniforms.uFlash.value };
-  uniforms.uDay.value = 1; uniforms.uGold.value = 0; uniforms.uStorm.value = 0; uniforms.uFlash.value = 0;
+  const saved = { day: uniforms.uDay.value, gold: uniforms.uGold.value, storm: uniforms.uStorm.value, flash: uniforms.uFlash.value, deck: uniforms.uDeck.value };
+  uniforms.uDay.value = 1; uniforms.uGold.value = 0; uniforms.uStorm.value = 0; uniforms.uFlash.value = 0; uniforms.uDeck.value = 0;
   const scene = new THREE.Scene();
   const dome = new THREE.Mesh(sky.geometry, sky.material); dome.frustumCulled = false; scene.add(dome);
   const floor = new THREE.Mesh(new THREE.CircleGeometry(4000, 48).rotateX(-Math.PI / 2),
@@ -247,7 +284,7 @@ export function bakeDayEnvironment(renderer, sky, uniforms, ground) {
   const target = pmrem.fromCubemap(cube.texture);
   pmrem.dispose(); cube.dispose(); floor.geometry.dispose(); floor.material.dispose();
   uniforms.uDay.value = saved.day; uniforms.uGold.value = saved.gold;
-  uniforms.uStorm.value = saved.storm; uniforms.uFlash.value = saved.flash;
+  uniforms.uStorm.value = saved.storm; uniforms.uFlash.value = saved.flash; uniforms.uDeck.value = saved.deck;
   target.texture.colorSpace = THREE.LinearSRGBColorSpace;
   return target.texture;
 }
