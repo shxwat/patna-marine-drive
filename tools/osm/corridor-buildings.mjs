@@ -2,6 +2,7 @@
 //   node tools/osm/fetch-location.mjs bailey-road && node tools/osm/fetch-msb.mjs --loc bailey-road
 //   node tools/osm/build-location.mjs bailey-road && mv assets/locations/bailey-road/map.json tools/osm/cache/bailey-road/
 //   node tools/osm/corridor-buildings.mjs bailey-road
+// Central Patna uses the same ID in fetch, bake and merge, with no map.json move needed.
 // The corridor's map.json is already in the city frame (lat0/lon0 = 25.62 N 85.14 E, tools/osm/locations.mjs).
 // Its footprints go through the game's own pipeline in a headless page (street clearance, specs, landmark
 // heights, colour and base exactly as the Marine Drive bake does them), skip anything that overlaps a building
@@ -13,14 +14,15 @@ import path from 'node:path';
 import { createHash } from 'node:crypto';
 import { gzipSync, gunzipSync } from 'node:zlib';
 import { launch, openPage, ROOT } from '../headless.mjs';
-import { LOCATIONS } from './locations.mjs';
+import { LOCATIONS, locationFromArgs } from './locations.mjs';
 import { bakeClusters } from './district-clusters.mjs';
 import { LANDMARK_ZONES } from '../../src/realmap/landmark-patch.js';
 
 const id = process.argv[2];
 const LOC = LOCATIONS[id];
 if (!LOC || LOC.lat0 !== 25.62 || LOC.lon0 !== 85.14) { console.error('usage: corridor-buildings.mjs <location in the city frame>'); process.exit(1); }
-const map = JSON.parse(fs.readFileSync(path.join(ROOT, 'tools/osm/cache', id, 'map.json')));
+const { cacheDir } = locationFromArgs(['--loc', id]);
+const map = JSON.parse(fs.readFileSync(path.join(cacheDir, 'map.json')));
 const chunks = path.join(ROOT, 'assets/osm/chunks'), out = path.join(ROOT, 'assets/osm/city/buildings');
 const md = JSON.parse(fs.readFileSync(path.join(chunks, 'index.json')));
 const city = JSON.parse(fs.readFileSync(path.join(out, 'index.json')));
@@ -56,8 +58,13 @@ try {
     const onRoad = N.clearOfRoads(list, osm.road.links || [], streets);
     const keep = list.filter((b) => !onRoad.has(b)).concat(whole);
     const W = window.__game.world, R = G.rng(9077);
-    for (const b of keep) H.specFor(b);
-    L.patchLandmarks(keep);
+    const land = new D.Land(osm.land);
+    for (let i = keep.length - 1; i >= 0; i--) {
+      const [x, z] = cen(keep[i].pts);
+      if (land.classAt(x, z) === 1) keep.splice(i, 1);
+      else H.specFor(keep[i]);
+    }
+    L.patchLandmarks(keep, L.maidanOutline(land));
     const col = { r: 0, g: 0, b: 0 }, lin = (c) => (c <= 0.04045 ? c / 12.92 : Math.pow((c + 0.055) / 1.055, 2.4));
     for (const b of keep) {
       const s = b.spec, hex = s.kind === 'shed' ? 0x9a978f : s.kind === 'brick' ? 0xb27a5c : s.kind === 'cement' ? 0xa9a59d : s.paint, k = 0.9 + R() * 0.14;

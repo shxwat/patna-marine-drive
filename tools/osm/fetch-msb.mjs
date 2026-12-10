@@ -26,14 +26,29 @@ function quadkey(lat, lon, z) {
 const keys = new Set();
 for (const lat of [BBOX[0], BBOX[2]]) for (let lon = BBOX[1]; lon <= BBOX[3] + 1e-9; lon += 0.02) keys.add(quadkey(lat, lon, 9));
 
-const links = (await (await fetch(LINKS, { headers: { 'User-Agent': UA } })).text()).split('\n');
-const urls = links.filter((l) => l.startsWith('India,') && keys.has(l.split(',')[1])).map((l) => l.split(',')[2]);
-console.log('tiles', [...keys].join(' '), '->', urls.length, 'files');
+const sourceOption = process.argv.indexOf('--source-file');
+let sources;
+if (sourceOption >= 0) {
+  const file = process.argv[sourceOption + 1];
+  if (!file || file.startsWith('--')) throw Error('--source-file requires a GeoJSON lines gzip file');
+  sources = [{ file }];
+} else {
+  const index = await fetch(LINKS, { headers: { 'User-Agent': UA } });
+  if (!index.ok) throw Error('Footprint index: ' + index.status);
+  const links = (await index.text()).split('\n');
+  sources = links.filter((line) => line.startsWith('India,') && keys.has(line.split(',')[1]))
+    .map((line) => ({ url: line.split(',')[2] }));
+  console.log('tiles', [...keys].join(' '), '->', sources.length, 'files');
+}
 const out = [];
-for (const url of urls) {
-  const res = await fetch(url, { headers: { 'User-Agent': UA } });
-  if (!res.ok) throw new Error(url + ' ' + res.status);
-  const rl = readline.createInterface({ input: Readable.fromWeb(res.body).pipe(zlib.createGunzip()), crlfDelay: Infinity });
+for (const { url, file } of sources) {
+  let input = file ? fs.createReadStream(file) : null;
+  if (!input) {
+    const res = await fetch(url, { headers: { 'User-Agent': UA } });
+    if (!res.ok) throw Error(url + ' ' + res.status);
+    input = Readable.fromWeb(res.body);
+  }
+  const rl = readline.createInterface({ input: input.pipe(zlib.createGunzip()), crlfDelay: Infinity });
   let n = 0;
   for await (const line of rl) {
     if (!line.trim()) continue;
@@ -44,7 +59,7 @@ for (const url of urls) {
     out.push({ h: f.properties?.height ?? -1, c: ring.map(([x, y]) => [+y.toFixed(7), +x.toFixed(7)]) });
     n++;
   }
-  console.log(url.split('/').slice(-2, -1)[0], n, 'in bbox');
+  console.log(file ? path.basename(file) : url.split('/').at(-2), n, 'in bbox');
 }
 fs.writeFileSync(path.join(CACHE, 'msbuildings.json'), JSON.stringify({ source: 'Microsoft Global ML Building Footprints, ODbL 1.0', bbox: BBOX, buildings: out }));
 console.log('msbuildings', out.length);

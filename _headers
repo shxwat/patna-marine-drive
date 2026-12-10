@@ -36,3 +36,6 @@
 
 /assets/osm/chunks/index.json
   Cache-Control: no-cache
+
+/assets/osm/city/buildings/index.json
+  Cache-Control: no-cache

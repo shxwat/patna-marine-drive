@@ -20,7 +20,7 @@ const LOC = LOCATIONS[id];
 if (!LOC) { console.error('usage: build-location.mjs <' + Object.keys(LOCATIONS).join('|') + '>'); process.exit(1); }
 const HERE = path.dirname(new URL(import.meta.url).pathname);
 const CACHE = process.env.PATNA_OSM_CACHE || path.join(HERE, 'cache', id);
-const OUT = path.resolve(HERE, '../../assets/locations', id);
+const OUT = LOC.out === LOC.cache ? CACHE : path.resolve(HERE, '../../assets/locations', id);
 fs.mkdirSync(OUT, { recursive: true });
 const load = (n) => { const f = path.join(CACHE, n + '.json'); return fs.existsSync(f) ? JSON.parse(fs.readFileSync(f, 'utf8')).elements : []; };
 

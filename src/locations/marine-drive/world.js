@@ -232,7 +232,8 @@ export async function buildRealWorld(scene, quality = {}, opts = {}) {
   const sClsSet = new Set();
   const streetCls = (x, z, r) => {
     let best = -1, bd = 1e9; sClsSet.clear();
-    for (const [ax, az, bx, bz, cls] of sClsGrid.around(x, z, r, sClsSet)) {
+    // A negative margin queries the interior of the carriageway.
+    for (const [ax, az, bx, bz, cls] of sClsGrid.around(x, z, r < 0 ? STREET_WIDTHS[0] / 2 : r, sClsSet)) {
       const dx = bx - ax, dz = bz - az, t = Math.max(0, Math.min(1, ((x - ax) * dx + (z - az) * dz) / (dx * dx + dz * dz || 1)));
       const d = Math.hypot(x - ax - dx * t, z - az - dz * t) - STREET_WIDTHS[cls] / 2;
       if (d < r && d < bd) { bd = d; best = cls; }
@@ -501,10 +502,14 @@ export async function buildRealWorld(scene, quality = {}, opts = {}) {
     const ground = terrain.at(x, z);
     return tile.some(b => y >= ground && y <= ground + b.h && insideFootprint(b.pts, x, z));
   };
-  const pushOutOfBuildings = (x, z, r) => {
+  const pushOutOfBuildings = (x, z, r, y) => {
     let px = 0, pz = 0;
     const candidates = nearbyFootprints(x, z, r + 1);
-    if (W.overview && W.overview.contains(x,z,r)) {
+    // Cold tiles only have axis-aligned building boxes, which can span the
+    // open space beside a diagonal facade. Preserve the mapped carriageway
+    // until the precise footprint from the tile takes over.
+    if (W.overview && W.overview.contains(x,z,r) &&
+        !(Math.abs(y - terrain.at(x, z)) < .9 && streetCls(x, z, -r) >= 0)) {
       const bounds = W.overview.records;
       for (const i of W.overview.near(x,z,r,new Set())) {
         const key = (bounds[i+5] >> 16) + ':' + ((bounds[i+5] << 16) >> 16);
@@ -582,7 +587,9 @@ export async function buildRealWorld(scene, quality = {}, opts = {}) {
       if (link.d <= limit) return null;
       // at a fork the car can be off this ribbon but on its sibling: no kerb wall there
       if (linkIndex.levelAt(x, z, link.y, -r - 0.1, link.l, 0.9)) return null;
-      if (link.y - terrain.at(x, z) > 1.2) {
+      // A parapet belongs to its own deck. A street under the deck can be
+      // laterally closer to this parapet than to any other raised ribbon.
+      if (Math.abs(y - link.y) < 1.25 && link.y - terrain.at(x, z) > 1.2) {
         const k = limit / link.d;
         const push = { x: (x - link.px) * (k - 1), z: (z - link.pz) * (k - 1) };
         if (!db || Math.hypot(push.x, push.z) < Math.hypot(db.x, db.z)) return push;
@@ -592,7 +599,7 @@ export async function buildRealWorld(scene, quality = {}, opts = {}) {
     // street level: anywhere on land, buildings are solid; the river can be waded into
     const wet = riverLimit(x, z, foot);
     if (wet) return wet;
-    return pushOutOfBuildings(x, z, r);
+    return pushOutOfBuildings(x, z, r, y);
   };
   W.trafficSurfaceAt = (x, z, y, margin = 0.6) => network.trafficAt(x, z, y, margin);
   const sq = new Set();

@@ -17,6 +17,7 @@
     { "source": "/lib/(.*)", "headers": [{ "key": "Cache-Control", "value": "public, max-age=2592000, immutable" }] },
     { "source": "/assets/(.*)", "headers": [{ "key": "Cache-Control", "value": "public, max-age=604800, stale-while-revalidate=2592000" }] },
     { "source": "/assets/osm/chunks/index.json", "headers": [{ "key": "Cache-Control", "value": "no-cache" }] },
+    { "source": "/assets/osm/city/buildings/index.json", "headers": [{ "key": "Cache-Control", "value": "no-cache" }] },
     { "source": "/(.*)\\.gz", "headers": [{ "key": "Content-Type", "value": "application/octet-stream" }] },
     { "source": "/(.*)\\.glb", "headers": [{ "key": "Content-Type", "value": "model/gltf-binary" }] },
     { "source": "/(.*)\\.wasm", "headers": [{ "key": "Content-Type", "value": "application/wasm" }] },

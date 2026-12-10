@@ -252,7 +252,7 @@ export function streetCrowdLayout(W, roads, quality, stalls) {
       const len = Math.hypot(bx - ax, bz - az);
       if (len < 9) continue;
       const dx = (bx - ax) / len, dz = (bz - az) / len;
-      // Offset from the actual kerb at two staggered distances for people walking past one another.
+      // Stagger the starting points on opposite sides of the road.
       for (const side of [-1, 1]) for (let s = side > 0 ? 3.1 : 5.6; s < len - 3.1; s += quality.low ? 12 : 7.4) {
         const offset = side * (curb + 1.18);
         const x = ax + dx * s + dz * offset, z = az + dz * s - dx * offset;
@@ -264,7 +264,8 @@ export function streetCrowdLayout(W, roads, quality, stalls) {
     }
   }
   for (const st of stalls) {
-    const x = st.x - st.dz * st.side * 0.95, z = st.z + st.dx * st.side * 0.95;
+    // Leave room for the seller's body and clearance checks outside the cart collider.
+    const x = st.x - st.dz * st.side * 1.6, z = st.z + st.dx * st.side * 1.6;
     grid.addBox(x, z, x, z, { x, z, dx: st.dx, dz: st.dz,
       yaw: Math.atan2(-st.dz * st.side, st.dx * st.side), vendor: true });
   }

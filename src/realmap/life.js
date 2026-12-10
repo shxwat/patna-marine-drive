@@ -154,7 +154,7 @@ export function realLife(scene, world, quality = {}) {
       stalls.push({ x, z, y: W.groundAt(x, z), th: yawX(-g.fx, -g.fz), s: f.s, u: f.u, face: Math.atan2(-g.fx, -g.fz), kind: 'ghat', ghat: q, label: LABELS[(R() * LABELS.length) | 0] });
     }
   }
-  const streetFrontages = W.cityStreetActivity?.footways ?? [];
+  const streetFrontages = [...(W.baileyRoad?.footways ?? []), ...(W.cityStreetActivity?.footways ?? [])];
   const roadsideStalls = W.unifiedCity ? streetThelaSpots(W, streetFrontages, quality) : [];
   const vendorStalls = [...stalls, ...roadsideStalls];
   for (const st of vendorStalls) if (!st.chow) W.addOBB(st.x, st.z, 0.82, 1.22, st.th);   // chowpati.js adds its own
@@ -176,7 +176,9 @@ export function realLife(scene, world, quality = {}) {
       const t = TX.signTexture([HINDI[label], label], { w: 512, h: 132, bg: cols[k++ % cols.length], fg: '#ffe66a', border: null, font: (j) => j === 0 ? 'bold 58px "Kohinoor Devanagari", "Noto Sans Devanagari", Arial, sans-serif' : 'bold 40px "Arial Black", Arial, sans-serif' });
       const m = new THREE.MeshBasicMaterial({ map: t, toneMapped: false });
       W.nightSet.push((n) => m.color.setScalar(0.8 + n * 0.45));
-      const mesh = new THREE.Mesh(merge(geos), m); mesh.name = 'thela boards ' + label; scene.add(mesh);
+      const mesh = new THREE.Mesh(merge(geos), m);
+      for (const geo of geos) geo.dispose();
+      mesh.name = 'thela boards ' + label; scene.add(mesh);
     }
   }
   // real W.update does not run W.tick (thela steam lives there)
@@ -302,8 +304,7 @@ export function realLife(scene, world, quality = {}) {
 
   const layout = new RealCrowdLayout(W, prom, { bands, bandU, stalls, drift, ghats, parked, Fw, chairs: chow.chairs.filter((c) => c.seat), sellers: chow.extras.filter((e) => e.seller) }, quality);
   if (W.unifiedCity) {
-    const citySidewalks = [...(W.baileyRoad?.footways ?? []), ...streetFrontages];
-    const sidewalk = streetCrowdLayout(W, citySidewalks, quality, roadsideStalls);
+    const sidewalk = streetCrowdLayout(W, streetFrontages, quality, roadsideStalls);
     const stream = layout.stream.bind(layout);
     layout.stream = (crowd,focus,t) => {
       stream(crowd,focus,t);
