@@ -5,17 +5,17 @@
 // Heights live in a 10 m grid (river-model.js) that replaces the 20 m Terrain in the river region, so
 // everything here is walkable through terrain.at / groundAt.
 import * as THREE from 'three';
-import { A, pbrTop } from '../assets.js';
-import * as TX from '../tex.js';
-import { countryBoat, naavMaterial, naavBoatman, NAAV_DRAFT } from '../patna.js';   // [rx-water]
+import { A, pbrTop } from '../core/assets.js';
+import * as TX from '../core/tex.js';
+import { countryBoat, naavMaterial, naavBoatman, NAAV_DRAFT } from '../world/patna-props.js';   // [rx-water]
 import { buildRiverLife } from './river-life.js';   // [rx-water]
-import { tintPatch } from '../geo.js';   // [rx-water]
+import { tintPatch } from '../core/geo.js';   // [rx-water]
 import { WET, WU, waterY as liveWaterY } from '../env/wet.js';   // [wet] seasonal level, rain-soaked sand
-import { box, cyl, paint, merge, rng } from '../geo.js';
+import { box, cyl, paint, merge, rng } from '../core/geo.js';
 import { Tiles } from './batch.js';
 import { GROUND, WATER_Y, CW_OUT, PARAPET } from './data.js';
 import { RiverModel, G2 } from './river-model.js';
-import { splatMaterial, pitchingMaterial as stonePitching, NOISE_GLSL } from '../ground-pbr.js';   // [rx-ground]
+import { splatMaterial, pitchingMaterial as stonePitching, NOISE_GLSL } from '../render/ground-pbr.js';   // [rx-ground]
 import { impostorCard, impostorMaterial, treeMatrix, pickSpecies, speciesTint } from './trees.js';   // [rx-ground]
 import { promenadeAt, PU1 as PROM_U1, PY as PROM_Y, BANK_TOP, LEDGE as PROM_LEDGE } from './promenade.js';   // real-life
 

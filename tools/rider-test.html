@@ -3,8 +3,8 @@
 <script type="importmap">{"imports":{"three":"../lib/three.module.min.js"}}</script>
 <script type="module">
 import * as THREE from 'three';
-import { loadAll, A, VARIANTS } from '../src/assets.js';
-import { bakePose, Avatar } from '../src/people.js';
+import { loadAll, A, VARIANTS } from '../src/core/assets.js';
+import { bakePose, Avatar } from '../src/people/people.js';
 const r = new THREE.WebGLRenderer({ canvas: c, antialias: true, preserveDrawingBuffer: true }); r.setSize(1400, 700);
 r.toneMapping = THREE.ACESFilmicToneMapping;
 const s = new THREE.Scene(); s.background = new THREE.Color(0x9aa4ad);

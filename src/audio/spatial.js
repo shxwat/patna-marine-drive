@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { circleOBB } from '../collision.js';
+import { circleOBB } from '../core/collision.js';
 import { EngineDSP } from './engine-dsp.js';
 import { clamp, powertrain, DrivetrainSound } from './powertrains.js';
 

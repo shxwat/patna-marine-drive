@@ -9,7 +9,7 @@
 //  - paverLook: granite pavers with dirt in the joints, rocked slabs and stains (promenade).
 // All of it is shader work on the existing batched meshes: no extra draw calls except the road studs.
 import * as THREE from 'three';
-import { A } from '../assets.js';
+import { A } from '../core/assets.js';
 import { lampSurface } from './batch.js';
 import { WU, WET_DECL, WET_GLSL } from '../env/wet.js';   // [wet] shared weather uniforms (src/env/wet.js)
 

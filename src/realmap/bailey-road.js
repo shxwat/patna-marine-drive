@@ -1,6 +1,6 @@
 // Nehru Path traffic follows the baked OSM centerlines and the renderer's deck elevations.
 // Some through lanes and surface connectors have missing or inconsistent OSM names.
-import { rng } from '../geo.js';
+import { rng } from '../core/geo.js';
 import { SpatialGrid } from './city.js';
 import { OpenLane, polyPoints } from './lanes.js';
 import { roadFrame, STREET_WIDTHS } from './network.js';

@@ -8,17 +8,17 @@
 // Built from the shared real-map blocks (src/realmap/: batch, city, houses, lanes); the station building and
 // Mahavir Mandir come from landmarks.js, tracks / platforms / trains from rail.js when those are present.
 import * as THREE from 'three';
-import { A, pbrTop } from '../../assets.js';
-import { WET_MASK } from '../../screen-effects.js';
-import * as TX from '../../tex.js';
-import { rng } from '../../geo.js';
+import { A, pbrTop } from '../../core/assets.js';
+import { WET_MASK } from '../../render/screen-effects.js';
+import * as TX from '../../core/tex.js';
+import { rng } from '../../core/geo.js';
 import { waveMaterial } from '../../env/city-life.js';
 import { GROUND, ring } from '../../realmap/data.js';
 import { Tiles, Streamer, lampSurface } from '../../realmap/batch.js';
 import { decodeStreets, decodeBuildings, buildStreets, buildStreetSurface, buildBuildings, buildTanks, placeSigns, buildSignMeshes, SpatialGrid } from '../../realmap/city.js';
 import { realHouses, specFor, centroid, pointIn } from '../../realmap/houses.js';
-import { facadePatch } from '../../house-pbr.js';
-import { soilMaterial, groundSet } from '../../ground-pbr.js';
+import { facadePatch } from '../../render/house-pbr.js';
+import { soilMaterial, groundSet } from '../../render/ground-pbr.js';
 import { STREET_WIDTHS, clearOfRoads, clearLanes, roadFrame } from '../../realmap/network.js';
 import { OpenLane } from '../../realmap/lanes.js';
 import { asphaltLook, concreteLook, streetLook } from '../../realmap/road-look.js';

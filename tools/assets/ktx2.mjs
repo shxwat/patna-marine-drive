@@ -8,7 +8,7 @@
 //
 // Each result is checked against its source in a headless Chromium (PSNR on screen at half and at 1/8
 // size, i.e. as the texture is seen when minified) and only kept if it passes the gate below. Kept files
-// are listed in assets/tex/ktx2.json; the game (src/asset-cache.js) loads the .ktx2 only for listed
+// are listed in assets/tex/ktx2.json; the game (src/core/asset-cache.js) loads the .ktx2 only for listed
 // files, so a rejected or missing encode silently falls back to the JPEG.
 //
 // Needs `npm install` in tools/ (ktx2-encoder bundles the Basis Universal encoder as wasm: no native tools).

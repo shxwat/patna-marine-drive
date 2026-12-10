@@ -2,10 +2,10 @@ import { gridHeight } from './grid-height.js';
 // Ground from the OSM landcover raster (city, Ganga water, sand bars, parks, maidans, fields),
 // the river surface, and ghats (steps down to the water at the real ghat locations).
 import * as THREE from 'three';
-import { riverSurface, riverDepthTexture } from '../river.js';
+import { riverSurface, riverDepthTexture } from '../world/river.js';
 import { GROUND, WATER_Y } from './data.js';
 import { Tiles } from './batch.js';
-import { splatMaterial, fbm2 } from '../ground-pbr.js';   // [rx-ground]
+import { splatMaterial, fbm2 } from '../render/ground-pbr.js';   // [rx-ground]
 import { registerWater } from '../env/wet.js';   // [wet] seasonal river level
 
 export const LAND_RGB = [

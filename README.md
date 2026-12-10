@@ -90,8 +90,8 @@ The road network between the two areas follows real OSM connectivity, so one-way
 ## How a visit works
 
 1. **`index.html`** checks for WebGL 2 and import maps, shows the loading screen, and loads `src/main.js`. Any startup error shows a "Something went wrong" panel instead of a frozen screen.
-2. **Location picker** (`src/location-picker.js`): your choice becomes a *spawn point* (`marine-drive` or `patna-junction`), not a separate map.
-3. **Load in parallel**: the sky and its lighting, the baked OSM corridor (`src/realmap/data.js`), vehicle, people and animation assets (`src/assets.js`).
+2. **Location picker** (`src/ui/location-picker.js`): your choice becomes a *spawn point* (`marine-drive` or `patna-junction`), not a separate map.
+3. **Load in parallel**: the sky and its lighting, the baked OSM corridor (`src/realmap/data.js`), vehicle, people and animation assets (`src/core/assets.js`).
 4. **Build the world** (`src/locations/marine-drive/world.js`): terrain, river, road, bridges, the city side, trees and streamed scenery. In the unified city it also registers the **junction district** (`src/locations/junction-district.js`).
 5. **Attach life**: traffic lanes, the crowd and roadside life (`src/realmap/life.js`).
 6. **Spawn**: Marine Drive puts you in the car on Ganga Path. Patna Junction first loads the station district and the street tiles under the spawn, then places you on foot.
@@ -100,7 +100,7 @@ The road network between the two areas follows real OSM connectivity, so one-way
 
 ### The frame loop
 
-- **Simulation** runs at a fixed **60 Hz** (`advanceSimulation` in `main.js`). Rendering interpolates between ticks (`src/interp.js`), so motion is smooth at 60, 120 or 144 Hz.
+- **Simulation** runs at a fixed **60 Hz** (`advanceSimulation` in `main.js`). Rendering interpolates between ticks (`src/core/interp.js`), so motion is smooth at 60, 120 or 144 Hz.
 - **Adaptive quality**: when frames miss their deadline over a 1–2 s window, `quality.budget` rises. That lowers render resolution, spaces out shadow and reflection updates, trims the pedestrian rig pool and reduces streaming pressure. It recovers once frames are healthy again. A display faster than the machine can feed is driven at half its refresh rate, evenly.
 - Errors inside a frame are caught and logged. A frame that keeps failing shows the error screen instead of freezing.
 
@@ -122,44 +122,44 @@ Supporting pieces:
 
 - **ColdStore** (`src/stream/cold.js`, `cold-worker.js`): a released tile's geometry is compacted in a worker, so coming back is quick without holding full arrays.
 - **StateStore** (`src/stream/state.js`): remembers what happened to entities across unload and reload, such as a parked car you took or an injured pedestrian.
-- **AssetCache** (`src/asset-cache.js`): reference-counted shared models and textures, disposed when nothing uses them.
+- **AssetCache** (`src/core/asset-cache.js`): reference-counted shared models and textures, disposed when nothing uses them.
 - **Contracts**: `src/stream/api.js` documents the interfaces. A new region adds items to the same grid rather than a new manager.
 
 Physics and gameplay don't depend on what is drawn: road heights, walk surfaces and collisions come from baked data, so they stay continuous even while visual detail is still loading.
 
 ### Rendering
 
-- `src/screen-effects.js`: one multisampled HDR render, then ambient occlusion, bloom, tone mapping and grain, depending on the preset.
+- `src/render/screen-effects.js`: one multisampled HDR render, then ambient occlusion, bloom, tone mapping and grain, depending on the preset.
 - `src/realmap/batch.js` (`Tiles`): static geometry is merged per 500 m tile and material, so a whole tile of road or buildings is one draw call. Once copied to GPU buffers, the JavaScript-side arrays are released.
-- `src/people-far.js`: people past about 35 m are drawn from baked vertex-animation textures instead of skinned rigs.
+- `src/people/people-far.js`: people past about 35 m are drawn from baked vertex-animation textures instead of skinned rigs.
 - `src/realmap/tree-impostor.js`: distant trees are octahedral impostors.
-- `src/car-reflections.js`: a live reflection probe on the car you drive.
+- `src/render/car-reflections.js`: a live reflection probe on the car you drive.
 - Textures are KTX2 (Basis decoder in `lib/basis/`), WebP and JPEG. Models are Draco-compressed (`lib/draco/`).
 
 ### Simulation
 
 | System | File | Notes |
 |---|---|---|
-| Player on foot / car physics | `src/player.js` | Walking, sprinting, jumping, vehicle dynamics and collisions. A crowd steps aside when you push through |
-| Traffic | `src/traffic.js`, `src/realmap/lanes.js`, `traffic-bridge.js` | Lane following, overtaking, junction priority, a stuck-vehicle watchdog. On bends, obstacles are measured along the lane, so parked cars beside the road don't block it |
-| Crowd | `src/crowd.js`, `src/people.js` | Agents stand, walk, shelter from rain, react to cars and fights. Full rigs close to the camera, cheaper animation further out |
+| Player on foot / car physics | `src/gameplay/player.js` | Walking, sprinting, jumping, vehicle dynamics and collisions. A crowd steps aside when you push through |
+| Traffic | `src/vehicles/traffic.js`, `src/realmap/lanes.js`, `traffic-bridge.js` | Lane following, overtaking, junction priority, a stuck-vehicle watchdog. On bends, obstacles are measured along the lane, so parked cars beside the road don't block it |
+| Crowd | `src/people/crowd.js`, `src/people/people.js` | Agents stand, walk, shelter from rain, react to cars and fights. Full rigs close to the camera, cheaper animation further out |
 | Station life | `src/locations/patna-junction/life.js` | Forecourt, platform and temple crowds streamed by area, porters with luggage |
 | Trains | `src/locations/patna-junction/rail-trains.js` | A WAP-7 locomotive and coaches on the real track layout, with signals. The timetable continues across district reloads |
-| Interactions | `src/interactions.js`, `src/door.js`, `src/cabin-entry.js` | Doors, getting in and out, carjacking parked or traffic vehicles |
-| Police | `src/police.js` | Wanted levels, dispatch and pursuit. Checkpoint barriers are placed by `src/realmap/life.js` |
+| Interactions | `src/gameplay/interactions.js`, `src/vehicles/door.js`, `src/vehicles/cabin-entry.js` | Doors, getting in and out, carjacking parked or traffic vehicles |
+| Police | `src/gameplay/police.js` | Wanted levels, dispatch and pursuit. Checkpoint barriers are placed by `src/realmap/life.js` |
 
 ### Environment
 
 - `src/env/env.js` holds `ENV`, the single source of truth for time, weather and lighting. Every other system reads from it.
 - `src/env/core.js` fills `ENV` each frame: sun and moon (`astro.js`), weather, wetness, the Ganga's seasonal level, and how many people and vehicles are out. Heavy rain deliberately thins the crowd.
 - `src/env/live.js` can follow live Patna weather from Open-Meteo (free, no key, never blocks a frame).
-- `src/weather.js`, `src/env/wet.js`, `src/sky.js` draw rain, puddles, spray, the sky and its reflections.
+- `src/env/weather.js`, `src/env/wet.js`, `src/env/sky.js` draw rain, puddles, spray, the sky and its reflections.
 
 ### Audio
 
-- `src/audio.js` mixes everything and listens from the player's head.
+- `src/audio/index.js` mixes everything and listens from the player's head.
 - `src/audio/fortuner-engine.js` and `engine-worklet.js` play recorded Fortuner diesel samples, phase-locked across RPM and load, on the audio thread.
-- `src/audio/foley.js`: footsteps and impacts. `src/env/audio-ambience.js`: rain, birds, insects, traffic and crowd beds.
+- `src/audio/foley.js`: footsteps and impacts. `src/audio/ambience.js`: rain, birds, insects, traffic and crowd beds.
 - `src/audio/spatial.js` checks walls and decks between you and each sound.
 
 ---
@@ -221,7 +221,7 @@ Gandhi Maidan, Golghar, Atal Path and Boring Road were planned with this in mind
    - `prepareSpawn()`: if it can be a starting point.
    - A `release()` that disposes its own geometry, materials and textures but never shared ones.
 3. **Register it** in `src/locations/marine-drive/world.js` next to the junction district, chaining its `zoneAt`, `walkAt`, `bounds` and `update` the same way.
-4. **Add a spawn card** in `src/location-picker.js` and a spawn pose in `main.js`.
+4. **Add a spawn card** in `src/ui/location-picker.js` and a spawn pose in `main.js`.
 5. **Connect its roads** by including its streets in the city street bake, so the network stays continuous. Don't add artificial connecting roads.
 6. **Test it** with a route in `routes.json` and the round-trip, surface and spawn tools below.
 

@@ -5,9 +5,9 @@
 <button id="bake">Bake crowd motion</button>
 <script type="module">
 import * as THREE from 'three';
-import { AVATARS, loader } from '../src/assets.js';   // Draco-aware: the crowd models are Draco-compressed
-import { retargetClip } from '../src/retarget.js';
-import { measureGaits, prepareCombat } from '../src/rig.js';
+import { AVATARS, loader } from '../src/core/assets.js';   // Draco-aware: the crowd models are Draco-compressed
+import { retargetClip } from '../src/people/retarget.js';
+import { measureGaits, prepareCombat } from '../src/people/rig.js';
 
 const ROOT = new URL('../', location.href).href;
 async function templates() {

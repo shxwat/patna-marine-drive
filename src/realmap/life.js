@@ -4,17 +4,17 @@
 //  - thela rows with Hindi boards: the Digha stretch (ref/1.png), Kurji, LCT, the Digha river bank,
 //    the Gandhi Ghat / NIT bank beside the viaduct, and any ghat zones the terrain exposes (world.ghatZones)
 //  - Bihar Police checkpoints, Thar / Fortuner donuts on the Digha bank, parked cars and bikes
-//  - the crowd (src/crowd.js with a layout provider): people are spawned in 100 m chunks along the road
+//  - the crowd (src/people/crowd.js with a layout provider): people are spawned in 100 m chunks along the road
 //    around the player and dropped behind, with the same zones and behaviours as the compressed world.
 import * as THREE from 'three';
-import { A, VARIANTS, tyreMat } from '../assets.js';
-import { rng, merge } from '../geo.js';
-import * as TX from '../tex.js';
-import { Crowd } from '../crowd.js';
-import { LifeFX } from '../fx.js';
-import { installThelas } from '../patna.js';
-import { circleOBB } from '../collision.js';
-import { vehicleCaster } from '../vehicle-shadows.js';
+import { A, VARIANTS, tyreMat } from '../core/assets.js';
+import { rng, merge } from '../core/geo.js';
+import * as TX from '../core/tex.js';
+import { Crowd } from '../people/crowd.js';
+import { LifeFX } from '../world/drive-life.js';
+import { installThelas } from '../world/patna-props.js';
+import { circleOBB } from '../core/collision.js';
+import { vehicleCaster } from '../vehicles/vehicle-shadows.js';
 import { Land, CW_IN, PARAPET, WATER_Y } from './data.js';
 import { buildPromenade, RoadFrame, PU0, PU1, PY, LEDGE, STAIR_END, STAIR_W } from './promenade.js';
 import { layoutChowpati, buildChowpati, chowDensity, stallLocal } from './chowpati.js';   // digha2

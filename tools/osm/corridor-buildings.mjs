@@ -45,7 +45,7 @@ try {
   await page.waitForFunction(() => !!window.__game?.world, null, { timeout: 180000 });
   rows = await page.evaluate(async (records) => {
     const at = (p) => new URL(p, location.href).href;
-    const [C, N, H, D, G, L] = await Promise.all(['src/realmap/city.js', 'src/realmap/network.js', 'src/realmap/houses.js', 'src/realmap/data.js', 'src/geo.js', 'src/realmap/landmark-patch.js'].map((p) => import(at(p))));
+    const [C, N, H, D, G, L] = await Promise.all(['src/realmap/city.js', 'src/realmap/network.js', 'src/realmap/houses.js', 'src/realmap/data.js', 'src/core/geo.js', 'src/realmap/landmark-patch.js'].map((p) => import(at(p))));
     const osm = await D.loadOSM(undefined, true);
     const streets = C.decodeStreets(osm.streets, new Set(osm.road.links.map((l) => l.streetKey).filter(Boolean)));
     const all = C.decodeBuildings(records);

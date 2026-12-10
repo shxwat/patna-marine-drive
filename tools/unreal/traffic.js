@@ -1,5 +1,5 @@
-import { A } from '../../src/assets.js';
-import { rng } from '../../src/geo.js';
+import { A } from '../../src/core/assets.js';
+import { rng } from '../../src/core/geo.js';
 import { cityTransform } from '../../src/locations/patna-junction/geo.js';
 import { SpatialGrid } from '../../src/realmap/city.js';
 import { STREET_WIDTHS } from '../../src/realmap/network.js';

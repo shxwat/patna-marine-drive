@@ -13,12 +13,12 @@
 //   buildChowpati(scene, W, layout)  -> draws it (real and compact map)
 //   compactChowpati(scene, W, opts)  -> the compact map's market bays, filled in the same style
 import * as THREE from 'three';
-import { box, cyl as cyl0, taper, paint, merge, rng, tintPatch } from '../geo.js';
+import { box, cyl as cyl0, taper, paint, merge, rng, tintPatch } from '../core/geo.js';
 // [polish3] round things read round at eye level: more sides on pots, steamers, drums and wheels
 const cyl = (rt, rb, h, seg, ...a) => { const r = Math.max(rt, rb); return cyl0(rt, rb, h, r > 0.2 ? Math.max(seg, 20) : r > 0.09 ? Math.max(seg, 14) : seg, ...a); };
-import { lightPool } from '../tex.js';
+import { lightPool } from '../core/tex.js';
 import { waveMaterial } from '../env/city-life.js';
-import { NOISE_GLSL } from '../ground-pbr.js';   // [polish3]
+import { NOISE_GLSL } from '../render/ground-pbr.js';   // [polish3]
 
 // ---------------------------------------------------------------- stall kit
 // [polish3] every part carries a surface id `mt` for chowMaterial(): 0 painted tin / sheet, 1 steel / iron,

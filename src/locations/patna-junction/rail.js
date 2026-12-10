@@ -11,12 +11,12 @@
 //        update(dt, t), lampPos: [[x, y, z, gain]], trains, onHorn(fn), heights }
 //
 // Frame: x = metres north, z = metres east, y up; the ground under the railway is y = 0 (flat).
-// OBB convention matches src/collision.js: hl runs along (sin yaw, cos yaw), hw across.
+// OBB convention matches src/core/collision.js: hl runs along (sin yaw, cos yaw), hw across.
 import * as THREE from 'three';
 import { Buckets, Geo, norm } from './rail-geo.js';
 import * as TX from './rail-tex.js';
 import { buildTrains } from './rail-trains.js';
-import { rng } from '../../geo.js';
+import { rng } from '../../core/geo.js';
 import { FOOTBRIDGE_AO } from '../../realmap/structure-ao.js';
 
 // ---- vertical datum (metres above the flat ground) ----

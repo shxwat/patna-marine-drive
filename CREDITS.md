@@ -24,7 +24,7 @@
 
   The auto-rickshaw (Auto) and e-rickshaw (Erick) are original models built in Blender for this project. The JP Setu, Atal Path, Gandhi Setu and train are built in code.
 
-  The player's Fortuner cabin (dashboard, instrument cluster, screen, steering wheel, seats, door trims, console, headliner and mirror) is built in code in `src/car-interior.js` and fitted inside David_Holiday's shell; no third-party interior asset is used.
+  The player's Fortuner cabin (dashboard, instrument cluster, screen, steering wheel, seats, door trims, console, headliner and mirror) is built in code in `src/vehicles/car-interior.js` and fitted inside David_Holiday's shell; no third-party interior asset is used.
 
   The vehicle shadow meshes are simplified silhouettes of the credited vehicle models. Tyre components on the Thar, Scorpio, Fortuner and truck have been regrouped around their authored wheel centres.
 
@@ -88,7 +88,7 @@ The [BSRDCL alignment drawings](https://bsrdcl.bihar.gov.in/Document/Drawing_Vol
 The original Golghar model uses the profile and height described by [Bihar Tourism](https://tourism.bihar.gov.in/in/en/home/destinations/patna/gol-ghar). The authored Sudha booths reference [Bihar State Milk Co-operative Federation](https://comfed.bihar.gov.in/overview) branding.
 
 ## Patna mohalla (city side)
-The houses, the facade atlas (windows, grills, shutters, signboards, brick, tin) and the grill texture are procedural, drawn in code (`src/city-atlas.js`, `src/city-houses.js`). The ground blends the CC0 Poly Haven mud textures listed above (`src/city-ground.js`).
+The houses, the facade atlas (windows, grills, shutters, signboards, brick, tin) and the grill texture are procedural, drawn in code (`src/world/city-atlas.js`, `src/world/city-houses.js`). The ground blends the CC0 Poly Haven mud textures listed above (`src/world/compact/city-ground.js`).
 
 ## Code
 
@@ -102,7 +102,7 @@ The houses, the facade atlas (windows, grills, shutters, signboards, brick, tin)
 - `assets/tex/water/ganga_ripples_nor.jpg` is an original tileable wind-ripple normal map made for this project with `tools/water-normal.py` (inverse FFT of a directional wave spectrum).
 - The water hyacinth, flotsam and boatmen are built in code.
 ## House facades (Poly Haven, CC0)
-In `assets/tex/houses/` (1k diffuse, GL normal, ARM). They are packed into texture arrays at load (src/house-pbr.js) and applied in world space to the mohalla houses, the far LOD blocks and Golghar:
+In `assets/tex/houses/` (1k diffuse, GL normal, ARM). They are packed into texture arrays at load (src/render/house-pbr.js) and applied in world space to the mohalla houses, the far LOD blocks and Golghar:
 - painted_plaster_wall by Amal Kumar
 - grey_plaster_02 by Rob Tuytel
 - red_bricks_04 by Rob Tuytel
@@ -122,7 +122,7 @@ All from [Poly Haven](https://polyhaven.com), CC0 1.0. They are repacked into al
 All ambience is synthesized in the browser with WebAudio; no recordings are used. Rain (roar, drops on road/water/leaves,
 car-roof drumming), thunder, wind, birds (house crow, common myna, red-vented bulbul, black kite, rose-ringed parakeets),
 crickets, frogs, dog barks, river lapping, oars, traffic hum, horns, bike engines and crowd babble are generated from
-noise, oscillators and simple modal/formant models in src/env/audio-synth.js.
+noise, oscillators and simple modal/formant models in src/audio/synth.js.
 - `src/env/astro.js`: sun/moon position, rise/set and moon phase formulas ported from SunCalc by Vladimir Agafonkin (BSD-2-Clause, https://github.com/mourner/suncalc), with rise/set polished by bisection.
 - Live weather: Open-Meteo (https://open-meteo.com), free, no key, CC BY 4.0 data. Fetched at runtime in `src/env/live.js`.
 

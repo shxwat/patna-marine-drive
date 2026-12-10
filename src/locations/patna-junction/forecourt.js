@@ -4,7 +4,7 @@ import * as THREE from 'three';
 import { Batch, lampSurface } from '../../realmap/batch.js';
 import { paverLook, galvanisedLook } from '../../realmap/road-look.js';
 import { getHoardingAtlas } from '../../realmap/pbr-textures.js';
-import * as TX from '../../tex.js';
+import * as TX from '../../core/tex.js';
 import { waveMaterial } from '../../env/city-life.js';
 
 // The station frontage runs along AXIS; FRONT points out to the forecourt (see index.js PLACES).

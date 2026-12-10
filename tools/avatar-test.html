@@ -4,7 +4,7 @@
 <script type="module">
 import * as THREE from 'three';
 import { GLTFLoader } from '../lib/addons/GLTFLoader.js';
-import { retargetClip } from '../src/retarget.js';
+import { retargetClip } from '../src/people/retarget.js';
 const r = new THREE.WebGLRenderer({ canvas: c, antialias: true, preserveDrawingBuffer: true }); r.setSize(1200, 600);
 const s = new THREE.Scene(); s.background = new THREE.Color(0x9aa4ad);
 s.add(new THREE.HemisphereLight(0xffffff, 0x445544, 2.2)); const d = new THREE.DirectionalLight(0xffffff, 2); d.position.set(2, 4, 3); s.add(d);

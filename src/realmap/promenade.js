@@ -5,14 +5,14 @@
 // where the river comes close (Digha). Also: a road frame (s along the road, u across, + = river)
 // used by life.js, a sceneryRow streamer (same semantics as world.js) and the walk-height queries.
 import * as THREE from 'three';
-import { A, pbrTop } from '../assets.js';
+import { A, pbrTop } from '../core/assets.js';
 import { paverLook, concreteLook, grimeLook } from './road-look.js';   // [rx-road]
-import { box, cyl, paint, merge, rng } from '../geo.js';
+import { box, cyl, paint, merge, rng } from '../core/geo.js';
 import { Tiles, Streamer } from './batch.js';
 import { EMB, CW_OUT, PARAPET } from './data.js';
 import { waveMaterial } from '../env/city-life.js';
 import { shrubGeometry, foliageMaterial } from './trees.js';   // [polish3]
-import { lightPool } from '../tex.js';
+import { lightPool } from '../core/tex.js';
 
 export const PU0 = PARAPET + 0.15;      // promenade inner edge (the kerb's outer edge)
 export const PW = 6.6;                   // width of the walk

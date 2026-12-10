@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { GLTFExporter } from '../node_modules/three/examples/jsm/exporters/GLTFExporter.js';
 import { mergeGeometries } from '../../lib/addons/BufferGeometryUtils.js';
-import { A, loadAll } from '../../src/assets.js';
+import { A, loadAll } from '../../src/core/assets.js';
 import { build, loadData, PLACES } from '../../src/locations/patna-junction/index.js';
 import { stationProps } from '../../src/locations/patna-junction/life.js';
 import { templeTrees } from '../../src/locations/patna-junction/forecourt.js';

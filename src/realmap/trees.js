@@ -8,7 +8,7 @@
 import * as THREE from 'three';
 import { GROUND } from './data.js';
 import { STREET_W } from './city.js';
-import { loader } from '../assets.js';
+import { loader } from '../core/assets.js';
 import { treeImpostor } from './tree-impostor.js';
 import { BOTANY, barkMaterial } from './botany.js';
 

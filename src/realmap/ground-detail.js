@@ -8,7 +8,7 @@
 // Everything is placed on the GPU from the near-field texture: a handful of draw calls, no per-frame
 // instance uploads.
 import * as THREE from 'three';
-import { groundSet } from '../ground-pbr.js';
+import { groundSet } from '../render/ground-pbr.js';
 const toHalfFloat = THREE.DataUtils.toHalfFloat;
 
 const N = 128, CELL = 1, WIN = N * CELL;

@@ -45,7 +45,7 @@
  * @typedef {object} AttachContext
  * @property {THREE.Scene} scene
  * @property {World} world
- * @property {import('../traffic.js').Traffic} traffic
+ * @property {import('../vehicles/traffic.js').Traffic} traffic
  * @property {object} quality
  */
 //
@@ -103,7 +103,7 @@ export const LOCATIONS = [
     blurb: 'The station square, the platforms and the streets around Patna’s main railway station.',
     load: () => import('./patna-junction/index.js') },
 ];
-// the compressed 3 km drive (src/world.js) is not a location module; it keeps its own ?map=compact path
+// the compressed 3 km drive (src/world/compact/world.js) is not a location module; it keeps its own ?map=compact path
 export const COMPACT = { id: 'compact', name: 'Compact drive', subtitle: '3 km · light', ready: true };
 
 export const DEFAULT_LOCATION = 'marine-drive';

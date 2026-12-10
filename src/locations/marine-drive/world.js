@@ -9,12 +9,12 @@ import { StreetTiles } from '../../stream/street-tiles.js';
 //   addOBB, near, grid, obbs, circles, parked, lampPos, stallSpots, deckAt, heightAt, groundAt,
 //   setNight, setLight, update, treeFocus, updateScenery
 // plus real-map extras: bounds, offRoad, zoneAt, spawn, resetPose, drawMinimap, lanePaths, osm.
-import { WET_MASK } from '../../screen-effects.js';
+import { WET_MASK } from '../../render/screen-effects.js';
 import * as THREE from 'three';
-import { A, pbrTop } from '../../assets.js';
-import { Avatar } from '../../people.js';
-import * as TX from '../../tex.js';
-import { rng } from '../../geo.js';
+import { A, pbrTop } from '../../core/assets.js';
+import { Avatar } from '../../people/people.js';
+import * as TX from '../../core/tex.js';
+import { rng } from '../../core/geo.js';
 import { waveMaterial } from '../../env/city-life.js';
 import { loadOSM, Carriageway, RoadIndex, Land, EMB, GROUND, CW_IN, CW_OUT, PARAPET, LANES, ring } from '../../realmap/data.js';
 import { Tiles, Streamer, lampSurface } from '../../realmap/batch.js';
@@ -23,22 +23,22 @@ import * as RX from '../../realmap/road-look.js';   // [rx-road]
 import { buildRealBridges } from '../../realmap/bridges-real.js';   // real-roads
 import { decodeBuildings, decodeStreets, buildStreets, buildStreetSurface, infill, buildBuildings, buildTanks, placeSigns, buildSignMeshes, SpatialGrid, insideFootprint, shopTextures } from '../../realmap/city.js';
 import { Terrain, landTexture, buildWater, buildGhats, ghatHeight, terrainMaterial, riverSeam, terrainGrass } from '../../realmap/terrain.js';
-import { groundSet, soilMaterial, soilGrass, stoneTextures } from '../../ground-pbr.js';   // [rx-ground]
+import { groundSet, soilMaterial, soilGrass, stoneTextures } from '../../render/ground-pbr.js';   // [rx-ground]
 import { buildGroundDetail } from '../../realmap/ground-detail.js';   // [rx-ground]
 import { WATER_Y } from '../../realmap/data.js';   // [rx-ground]
 import { waterY } from '../../env/wet.js';
 import { buildLanePaths, cityTrafficRoutes } from '../../realmap/lanes.js';
 import { baileyRoad, cityStreetActivity } from '../../realmap/bailey-road.js';
 import { buildTrees, preloadTrees } from '../../realmap/trees.js';
-import { rippleTexture } from '../../river.js';
-import { naavMaterial } from '../../patna.js';
-import { roadPatina } from '../../scene-detail.js';
+import { rippleTexture } from '../../world/river.js';
+import { naavMaterial } from '../../world/patna-props.js';
+import { roadPatina } from '../../render/scene-detail.js';
 import { buildLinks, roundaboutIslands } from '../../realmap/links.js';
 import { promenadeAt } from '../../realmap/promenade.js';
 import { buildWaterways, channelMaterial } from '../../realmap/waterways.js';
 import { STREET_WIDTHS, clearOfRoads, clearLanes } from '../../realmap/network.js';
 import { realHouses } from '../../realmap/houses.js';                                         // real-city
-import { facadePatch } from '../../house-pbr.js';                                    // rx-houses
+import { facadePatch } from '../../render/house-pbr.js';                                    // rx-houses
 import { prepareCity, buildCitySide, cityLandmarks, loadCityLandmark, parkLandmarkPaving, addHouseColliders } from '../../realmap/cityside.js';   // real-city
 import { ghatSites, riverRoadOptions, buildRiverside } from '../../realmap/riverside.js';   // [real-river]
 

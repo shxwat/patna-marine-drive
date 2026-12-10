@@ -25,7 +25,7 @@ const GLOW = {
 
 async function getLoader(opts) {
   if (opts.loader) return opts.loader;
-  return (await import('../../assets.js')).loader;
+  return (await import('../../core/assets.js')).loader;
 }
 
 async function addCycleRickshaws(loader, group, colliders) {

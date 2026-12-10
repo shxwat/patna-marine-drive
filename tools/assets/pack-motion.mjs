@@ -2,7 +2,7 @@
 //   node tools/assets/pack-motion.mjs [file]
 // The bake writes every key as a 32-bit float. Here key times shared by the tracks of a clip are stored
 // once, and rotations and positions become 16-bit steps from the previous key, which gzip then shrinks
-// well. src/assets.js (loadMotion) reads both forms, so a fresh bake works before it is packed.
+// well. src/core/assets.js (loadMotion) reads both forms, so a fresh bake works before it is packed.
 import fs from 'node:fs';
 import path from 'node:path';
 import zlib from 'node:zlib';

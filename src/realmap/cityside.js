@@ -6,15 +6,15 @@
 //  - landmarks: Golghar (ported from the compact world), Gandhi Maidan boundary wall and gates
 //  - colliders (OBBs) for the houses near the road
 import * as THREE from 'three';
-import { gltfLoader } from '../asset-cache.js';
-import { A, statueFigure } from '../assets.js';
-import { rng, merge, box, paint, cyl } from '../geo.js';
-import { splatMaterial, soilWeights } from '../ground-pbr.js';   // [rx-ground]
+import { gltfLoader } from '../core/asset-cache.js';
+import { A, statueFigure } from '../core/assets.js';
+import { rng, merge, box, paint, cyl } from '../core/geo.js';
+import { splatMaterial, soilWeights } from '../render/ground-pbr.js';   // [rx-ground]
 import { shrubGeometry, foliageMaterial } from './trees.js';   // [rx-ground]
-import { addGolghar } from '../patna.js';
+import { addGolghar } from '../world/patna-props.js';
 import { maidanOutline, patchLandmarks } from './landmark-patch.js';
-import { signTexture } from '../tex.js';
-import { grillTexture } from '../city-atlas.js';
+import { signTexture } from '../core/tex.js';
+import { grillTexture } from '../world/city-atlas.js';
 import { EMB, GROUND, PARAPET } from './data.js';
 import { streetClear } from './network.js';
 import { specFor, centroid, areaOf } from './houses.js';

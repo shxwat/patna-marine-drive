@@ -1,7 +1,7 @@
 // Canvas textures for the Patna Junction railway: ballast, platform paving, tactile tiles, corrugated roof
 // sheets, the sign / LED-board atlas and the coach + locomotive liveries. All drawn once at build time.
 import * as THREE from 'three';
-import { rng } from '../../geo.js';
+import { rng } from '../../core/geo.js';
 
 const DEVA = '"RXDeva", "Noto Sans Devanagari", "Kohinoor Devanagari", sans-serif';
 const LATIN = '"Helvetica Neue", Arial, sans-serif';

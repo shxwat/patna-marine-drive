@@ -1,16 +1,16 @@
 // Life at Patna Junction: passengers with luggage streaming between Station Road and the entrance, coolies in
 // red with a suitcase on the head, chai and snack thelas with their vendors, people waiting on the platforms,
 // devotees at Mahavir Mandir, the prepaid auto stand and the taxi rank full of parked vehicles.
-// Uses the shared crowd (src/crowd.js) with a layout provider, as the Ganga Path does (src/realmap/life.js).
+// Uses the shared crowd (src/people/crowd.js) with a layout provider, as the Ganga Path does (src/realmap/life.js).
 import * as THREE from 'three';
 import * as SkeletonUtils from '../../../lib/addons/SkeletonUtils.js';
-import { A, VARIANTS, tyreMat } from '../../assets.js';
-import { vehicleCaster } from '../../vehicle-shadows.js';
-import { rng, merge } from '../../geo.js';
-import * as TX from '../../tex.js';
-import { Crowd } from '../../crowd.js';
+import { A, VARIANTS, tyreMat } from '../../core/assets.js';
+import { vehicleCaster } from '../../vehicles/vehicle-shadows.js';
+import { rng, merge } from '../../core/geo.js';
+import * as TX from '../../core/tex.js';
+import { Crowd } from '../../people/crowd.js';
 import { noLife } from '../marine-drive/world.js';
-import { installThelas } from '../../patna.js';
+import { installThelas } from '../../world/patna-props.js';
 import { ensureSceneryRows } from '../../realmap/promenade.js';
 import { pointIn, centroid } from '../../realmap/houses.js';
 import { forecourtAt, FC_AXIS, FC_FRONT, AUTO_BAY_U, templeAutoBays } from './forecourt.js';

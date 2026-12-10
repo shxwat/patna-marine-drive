@@ -1,5 +1,5 @@
 // Real OSM / Microsoft footprints dressed as Patna houses (the same facade atlas, paints and roof clutter
-// as the compact world's mohalla, src/city-houses.js), streamed by distance:
+// as the compact world's mohalla, src/world/city-houses.js), streamed by distance:
 //  - far LOD (all footprints, built once in city.js): one quad per wall with a repeating facade, inset a
 //    little so the near version covers it without any swap;
 //  - near detail (tiles of TILE m around the camera, built on demand and disposed again): every real wall
@@ -8,10 +8,10 @@
 //    slab bands, corner piers, balconies, parapets, stair rooms, water tanks, rebar, clothes lines and a
 //    soft contact shadow on the ground.
 import * as THREE from 'three';
-import { rng } from '../geo.js';
+import { rng } from '../core/geo.js';
 import { STREET_WIDTHS, FOOTPATH } from './network.js';
-import { HouseKit, FH, PLINTH, houseMaterials, paintFor } from '../city-houses.js';
-import { CELL, cellUV } from '../city-atlas.js';
+import { HouseKit, FH, PLINTH, houseMaterials, paintFor } from '../world/city-houses.js';
+import { CELL, cellUV } from '../world/city-atlas.js';
 import { GROUND } from './data.js';
 
 export const TILE = 160;

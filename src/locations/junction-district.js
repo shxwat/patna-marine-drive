@@ -1,7 +1,7 @@
 // First integrated district layer. Landmarks own their loaded GLTF instances;
 // the decoder and renderer remain shared with the rest of the session.
 import * as THREE from 'three';
-import {buildPlayerHome} from '../player-home.js';
+import {buildPlayerHome} from '../gameplay/player-home.js';
 import {ensureSceneryRows} from '../realmap/promenade.js';
 import { stationContacts, stationEntrance } from './patna-junction/contacts.js';
 import { Tiles } from '../realmap/batch.js';

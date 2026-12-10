@@ -3,7 +3,7 @@
 // a slow bob. Instances live in a box around the camera and respawn upstream / anywhere wet, so the cost
 // is three instanced meshes whatever the river length. Placement reads the river grid's depth on the CPU.
 import * as THREE from 'three';
-import { paint, merge, rng } from '../geo.js';
+import { paint, merge, rng } from '../core/geo.js';
 
 const R = rng(7713);
 const rr = (a, b) => a + R() * (b - a);

@@ -1,6 +1,6 @@
 // Open-world streaming: the shared contracts. Everything that streams with the world (scenery tiles,
 // traffic, crowd, props, assets) talks to these three objects, so each system can be built and tested on
-// its own. The implementations live next to this file (chunks.js, state.js) and in src/asset-cache.js.
+// its own. The implementations live next to this file (chunks.js, state.js) and in src/core/asset-cache.js.
 //
 // Frame: x = metres north, z = metres east, y up (the same as every location). Chunks are a fixed square
 // grid over that plane: chunk (cx, cz) covers x in [cx*S, (cx+1)*S), z in [cz*S, (cz+1)*S), S = CHUNK_SIZE.
@@ -69,7 +69,7 @@ export const LOD_TIERS = [150, 450, 1200];   // metres: tier 0 < 150 m < tier 1 
  */
 
 // ---------------------------------------------------------------------------------------------------
-// ASSET CACHE   (src/asset-cache.js, implemented by the assets stream; default export `assetCache`)
+// ASSET CACHE   (src/core/asset-cache.js, implemented by the assets stream; default export `assetCache`)
 // ---------------------------------------------------------------------------------------------------
 // Reference-counted shared assets. Every chunk / entity that uses a texture, GLB, material or geometry
 // acquires it and releases it when its chunk unloads. The first acquire loads (or takes it from the
@@ -84,7 +84,7 @@ export const LOD_TIERS = [150, 450, 1200];   // metres: tier 0 < 150 m < tier 1 
  * @property {() => { textures:number, geometries:number, gpuMB:number, refs:number }} stats
  */
 
-// The stand-in used until src/asset-cache.js lands (and by worlds that do not stream): counts references,
+// The stand-in used until src/core/asset-cache.js lands (and by worlds that do not stream): counts references,
 // loads nothing itself, never disposes. Keeps callers working with one code path.
 export function nullAssetCache(loader = async () => null) {
   const refs = new Map(), values = new Map();

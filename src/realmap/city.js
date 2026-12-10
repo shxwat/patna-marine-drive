@@ -5,7 +5,7 @@ import { streetKey } from './data.js';
 import * as THREE from 'three';
 import { Tiles } from './batch.js';
 import { GROUND, ring } from './data.js';
-import { rng } from '../geo.js';
+import { rng } from '../core/geo.js';
 
 const STOREY = 3.2;
 // Authentic Patna facades: weathered chalk lime, dusty sandstone, muted ochre, raw cement, terracotta brick

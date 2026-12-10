@@ -8,8 +8,8 @@
 // (links.js), so the world's LinkIndex answers heightAt / bounds for them: what you see is what you drive.
 // Frame: x = metres north, z = metres east, y up; deck/Ganga Path level y = 0, city ground y = -10.
 import * as THREE from 'three';
-import { A, pbrTop } from '../assets.js';
-import * as TX from '../tex.js';
+import { A, pbrTop } from '../core/assets.js';
+import * as TX from '../core/tex.js';
 import { Tiles } from './batch.js';
 import { GROUND, WATER_Y, CW_IN, CW_OUT, PARAPET } from './data.js';
 import { OpenLane, polyPoints } from './lanes.js';

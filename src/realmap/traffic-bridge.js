@@ -1,5 +1,5 @@
 // Use the mapped carriageways and bridge decks as traffic paths in the real-map world.
-import { rng } from '../geo.js';
+import { rng } from '../core/geo.js';
 import { localStreetTraffic } from './bailey-road.js';
 
 export function adoptTraffic(traffic, world) {
