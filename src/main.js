@@ -40,6 +40,8 @@ import { remember, blendIn, blendOut } from './core/interp.js';
 import { chooseLocation, loadLocation, COMPACT } from './locations/index.js';
 import { buildPlayerHome } from './gameplay/player-home.js';
 import { createLocationPicker } from './ui/location-picker.js';
+import { createLoadingBar, startupFailed } from './ui/loading.js';
+import { sunTransmittance } from './env/sunlight.js';
 import { ChunkManager } from './stream/chunks.js';
 import { StateStore } from './stream/state.js';
 import { ColdStore } from './stream/cold.js';
@@ -71,39 +73,12 @@ let lookGain = settings.sensitivity, bloomGain = settings.bloom;
 const quality = { high: profile !== 'balanced' && profile !== 'low', low: profile === 'low', ultra: profile === 'ultra' };
 const requestedTraffic = Number(Q.get('traffic') ?? (REAL ? (quality.low ? LOC.traffic?.perLaneLow ?? 44 : LOC.traffic?.perLane ?? 76) : quality.low ? 38 : 62));
 const perLane = Number.isFinite(requestedTraffic) ? Math.max(0, Math.min(144, Math.round(requestedTraffic))) : 58;
-// The loading bar: files first, then the phases of building the city. It only ever moves forward.
-const loadUI = { fill: document.getElementById('loadFill'), stage: document.getElementById('loadStage'), value: 0 };
-function loadProgress(fraction, label) {
-  if (fraction < loadUI.value) return;
-  loadUI.value = Math.max(loadUI.value, Math.min(1, fraction));
-  if (loadUI.fill?.isConnected) loadUI.fill.style.transform = `scaleX(${loadUI.value.toFixed(3)})`;
-  const percent = document.getElementById('loadPercent');
-  if (percent) percent.textContent = Math.round(loadUI.value * 100) + '%';
-  if (label && loadUI.stage?.isConnected && loadUI.stage.textContent !== label) loadUI.stage.textContent = label;
-}
+const loadProgress = createLoadingBar();
 const FILES = 0.55;   // share of the bar given to downloads
 // boot timeline (ms since navigation) for the load budgets in tools/: window.__boot
 const boot = window.__boot = {};
 const bootMark = (name) => { boot[name] = Math.round(performance.now()); };
 THREE.DefaultLoadingManager.onProgress = (url, loaded, total) => loadProgress(FILES * loaded / Math.max(total, 90), 'Loading ' + LOC.name);
-function startupFailed(error, kind) {
-  // the page shell (index.html) shows the message: a download problem, an unsupported GPU, or a crash
-  if (window.__gpFatal) {
-    window.__gpFatal(error, typeof kind === 'string' ? kind : /fetch|load|network|import|404|decod/i.test(String(error?.message ?? error)) ? 'load' : 'crash');
-    throw error;
-  }
-  const loading = document.getElementById('loading');
-  if (loading) {
-    loading.dataset.failed = 'true';
-    const panel = document.createElement('div');
-    const message = document.createElement('p'), retry = document.createElement('button');
-    message.textContent = 'Couldn’t load Patna Simulation.';
-    retry.type = 'button'; retry.textContent = 'Retry';
-    retry.addEventListener('click', () => location.reload(), { once: true });
-    panel.append(message, retry); loading.replaceChildren(panel);
-  }
-  throw error;
-}
 // with post-processing the scene is multisampled in its own target, so the canvas itself is not
 const usePost = Q.get('fx') !== '0' && (!quality.low || Q.get('fx') === '1');
 let renderer;
@@ -334,16 +309,6 @@ const DAY = { sun: lightOption('sun', 7.6), env: lightOption('env', .50), exposu
   fog: lightOption('fogd', .00058), haze: lightOption('haze', .68) };
 const DEG = Math.PI / 180, smooth01 = THREE.MathUtils.smoothstep;
 const BAKED_SUN_AZ = Math.atan2(SUN_DAY.z, SUN_DAY.x);
-// Sunlight through the air: Rayleigh + Patna's dust/smoke aerosol along the Kasten-Young air mass,
-// relative to the overhead sun. Gives the real white-noon / gold / red-orange sunset progression.
-const TAU_R = [.036, .098, .24], AOD_550 = .42;
-function sunTransmittance(alt, haze, out) {
-  const h = Math.max(alt / DEG, -1);
-  const m = 1 / (Math.sin(Math.max(h, 0) * DEG) + .50572 * Math.pow(Math.max(h, 0) + 6.07995, -1.6364));
-  const aod = AOD_550 * (.6 + 1.2 * haze), lam = [.68, .55, .44];
-  for (let i = 0; i < 3; i++) out[i] = Math.exp(-(TAU_R[i] + aod * Math.pow(lam[i] / .55, -1.3)) * (m - 1));
-  return out;
-}
 const trans = [0, 0, 0], trans40 = sunTransmittance(40.9 * DEG, .3, [0, 0, 0]);
 const smoothstep = (a, b, x) => smooth01(x, a, b);
 function applyNight() {
