@@ -3,15 +3,21 @@ const VIEW_YAW = -.13;
 
 // The surface and all lights come from the real Collectorate promenade.
 export function setupScanReview(game) {
-  if (game.mode !== 'foot') throw new Error('The scan review begins on foot.');
+  const names = game.crowd.pool.templates.filter(tpl => tpl.scan).map(tpl => tpl.name);
+  if (names.length !== 5) throw new Error('The five photogrammetry review assets did not load.');
+  return setupPedestrianReview(game, names);
+}
+
+export function setupPedestrianReview(game, names) {
+  if (game.mode !== 'foot') throw new Error('The pedestrian review begins on foot.');
   const { world, crowd } = game;
   const { F, prom } = crowd.layout;
   if (!prom.runAt(S) || !prom.runAt(S + 28)) throw new Error('The Collectorate review site moved.');
-  const actors = crowd.pool.templates.flatMap((tpl, visualTpl) => {
-    if (!tpl.scan) return [];
-    return [{ tpl, visualTpl }];
+  const actors = names.map(name => {
+    const visualTpl = crowd.pool.templates.findIndex(tpl => tpl.name === name);
+    if (visualTpl < 0) throw new Error('Review asset did not load: ' + name);
+    return { tpl: crowd.pool.templates[visualTpl], visualTpl };
   });
-  if (actors.length !== 5) throw new Error('The five photogrammetry review assets did not load.');
   const people = actors.map(({ tpl, visualTpl }, i) => {
     const anchor = F.at(S + i * 5.4, U + (i % 2) * .48, {});
     const yaw = Math.atan2(anchor.tx, anchor.tz) + Math.PI;
@@ -21,7 +27,8 @@ export function setupScanReview(game) {
       zone: 'road', ar: 'prom', home: { x: anchor.x, z: anchor.z }, spd: 0, v: 1.26, s: 1, timer: 120000, path: [], hp: 3, scanQA: true,
     };
     crowd.initPerson(person);
-    Object.assign(person, { visualTpl, appearance: tpl.name, itpl: tpl.card, role: tpl.role, keep: 0,
+    Object.assign(person, { visualTpl, appearance: tpl.name, itpl: tpl.card ?? visualTpl, role: tpl.role, keep: 0,
+      palette: tpl.palettes?.[0],
       act: 'idle', idle: 'idle', gait: 'walk2', gait0: 'walk2', ph: .12 + i * .141, tempo: 1 });
     return person;
   });
@@ -40,7 +47,7 @@ export function stageSubjects({ crowd }, subjects) {
   crowd.away = crowd.away.filter(p => !p.scanQA);
 }
 
-export function atDistance(game, person, distance, { draw = true, overview = false, dt = 1 / 60 } = {}) {
+export function atDistance(game, person, distance, { draw = true, overview = false, frameHead = false, dt = 1 / 60 } = {}) {
   const { world, walker, camS, camera } = game;
   const az = person.yaw + (distance >= 30 ? Math.PI : VIEW_YAW);
   const dx = Math.sin(az), dz = Math.cos(az);
@@ -50,8 +57,9 @@ export function atDistance(game, person, distance, { draw = true, overview = fal
     yaw, speed: 0, vx: 0, vz: 0 });
   Object.assign(camS, { mode: 5, init: false, yaw, uYaw: 0, uPitch: distance < 2 ? .24 : .09, departed: true });
   game.renderer.domElement.ownerDocument.defaultView.__step(dt, [], false);
-  const eye = person.y + 1.54;
-  const target = distance < 2 ? person.y + 1.41 : person.y + .97;
+  const head = frameHead && distance < 2 && person.av?.bones.Head?.getWorldPosition(camera.position).y;
+  const eye = head ? head + .13 : person.y + 1.54;
+  const target = head ? head + .065 : distance < 2 ? person.y + 1.41 : person.y + .97;
   camera.position.set(x, eye, z);
   camera.lookAt(person.x, target, person.z);
   camera.fov = overview ? 64 : 45;
@@ -59,7 +67,8 @@ export function atDistance(game, person, distance, { draw = true, overview = fal
   camera.updateProjectionMatrix();
   camera.updateMatrixWorld();
   if (draw) game.draw();
-  return { lod: person.vat ? 'instanced' : person.av?.scanNear?.visible ? 'LOD1' : person.av?.scanFar?.visible ? 'LOD2' : 'card',
+  return { lod: person.vat ? 'instanced' : person.av?.scanNear?.visible ? 'LOD1' : person.av?.scanFar?.visible ? 'LOD2'
+    : person.av ? 'skinned' : 'card',
     metres: Math.hypot(camera.position.x - person.x, camera.position.z - person.z),
     sunHeight: game.ENV.sun.altitude, sceneFov: camera.fov };
 }
