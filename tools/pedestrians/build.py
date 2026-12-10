@@ -14,6 +14,11 @@ import bpy
 import numpy as np
 
 source, assets, output, *only = sys.argv[sys.argv.index("--") + 1:]
+adults = "--adults" in only
+if adults:
+    only.remove("--adults")
+    sys.path.insert(0, str(Path(__file__).with_name("adults")))
+    from tailoring import finish_adult, import_adult_accessories
 sys.path.insert(0, source)
 assets, output = Path(assets), Path(output)
 output.mkdir(parents=True, exist_ok=True)
@@ -33,7 +38,8 @@ from mpfb.services.locationservice import LocationService
 from mpfb.services.targetservice import TargetService
 
 TARGETS = Path(LocationService.get_mpfb_data("targets"))
-profiles = json.loads(Path(__file__).with_name("people.json").read_text())
+manifest = Path(__file__).parent / ("adults/people.json" if adults else "people.json")
+profiles = json.loads(manifest.read_text())
 
 
 def adjust_material(obj, name, roughness, normal_strength=0.55):
@@ -118,15 +124,24 @@ def add_face_target(body, name, units):
     key.data.foreach_set("co", coords.ravel())
 
 
-def police_cap(body):
+def police_cap(body, traffic=False):
     rig = body.parent
     head = rig.data.bones["mixamorig:Head"]
     top = max(vertex.co.z for vertex in body.data.vertices)
-    x, y = head.head_local.x, head.head_local.y - .025
-    segments = 32
+    x = head.head_local.x
+    y = head.head_local.y - (.012 if traffic else .025)
+    if traffic:
+        hair = bpy.data.objects["Hair"]
+        # Tuck the crown of the fitted hair under the service cap.
+        for vert in hair.data.vertices:
+            vert.co.z = min(top - .012, vert.co.z)
+    segments = 48 if traffic else 32
     verts, faces, materials = [], [], []
-    for rx, ry, z in ((.085, .094, top - .044), (.091, .104, top - .018),
-                      (.107, .115, top + .004), (.104, .110, top + .024)):
+    rings = ((.081, .087, top - .050), (.085, .090, top - .028),
+             (.098, .104, top - .010), (.092, .099, top + .014)) if traffic else (
+             (.085, .094, top - .044), (.091, .104, top - .018),
+             (.107, .115, top + .004), (.104, .110, top + .024))
+    for rx, ry, z in rings:
         verts.extend((x + cos(i * 2*pi/segments) * rx, y + sin(i * 2*pi/segments) * ry, z)
                      for i in range(segments))
     for ring in range(3):
@@ -140,15 +155,17 @@ def police_cap(body):
     for i in range(15):
         t = -1.0 + i / 7
         curve = (1 - t*t) ** .5
-        verts.extend(((x + .085*t, y - .086*curve, top - .032),
-                      (x + .102*t, y - .164*curve, top - .044)))
+        verts.extend(((x + .085*t, y - .086*curve, top - (.043 if traffic else .032)),
+                      (x + .102*t, y - (.145 if traffic else .164)*curve, top - (.052 if traffic else .044))))
     for i in range(14):
         j = visor + 2*i
         faces.append((j, j+1, j+3, j+2))
         materials.append(1)
     badge = len(verts)
-    zbadge = top + .002
-    verts.extend((x + .013*cos(i * pi/4), y - .115, zbadge + .017*sin(i * pi/4)) for i in range(8))
+    zbadge = top - (.014 if traffic else -.002)
+    wbadge, hbadge = (.008, .010) if traffic else (.013, .017)
+    verts.extend((x + wbadge*cos(i * pi/4), y - (.105 if traffic else .115),
+                  zbadge + hbadge*sin(i * pi/4)) for i in range(8))
     faces.append(tuple(range(badge, badge + 8)))
     materials.append(2)
     mesh = bpy.data.meshes.new("PeakedCap")
@@ -156,7 +173,7 @@ def police_cap(body):
     obj = bpy.data.objects.new("PeakedCap", mesh)
     bpy.context.collection.objects.link(obj)
     for name, colour, roughness in (
-        ("NPC_CapFabric", (.4, .31, .18, 1), .82),
+        ("NPC_CapFabric", ((.035, .061, .111, 1) if traffic else (.4, .31, .18, 1)), .82),
         ("NPC_CapPeak", (.034, .025, .019, 1), .6),
         ("NPC_CapBadge", (.47, .39, .25, 1), .42),
     ):
@@ -182,34 +199,41 @@ def build(profile):
     macro = TargetService.get_default_macro_info_dict()
     macro.update({key: profile[key] for key in ("gender", "age", "height", "weight")})
     macro["race"] = {"asian": .67, "african": .19, "caucasian": .14}
-    macro["muscle"] = .55 if profile["role"] == "police" else .43
+    macro["muscle"] = profile.get("muscle", .55 if profile["role"] == "police" else .43)
     body = HumanService.create_human(macro_detail_dict=macro)
     for amount, part, target in zip(profile["face"], ("nose", "chin"), ("nose-scale-horiz", "chin-jaw-drop")):
         filename = target + ("-incr.target.gz" if amount >= 0 else "-decr.target.gz")
         TargetService.load_target(body, str(TARGETS / part / filename), weight=abs(amount))
+    for path, weight in profile.get("details", {}).items():
+        TargetService.load_target(body, str(TARGETS / (path + ".target.gz")), weight=weight)
     TargetService.bake_targets(body)
     HumanService.add_builtin_rig(body, "mixamo")
-    skin = profile["skin"]
-    HumanService.set_character_skin(str(assets / "skins" / skin / (skin + ".mhmat")), body, skin_type="GAMEENGINE")
-    detail_maps(adjust_material(body, "NPC_Skin", .6), profile["age"])
-    for folder, asset, kind, rough in (
-        ("eyes", "low-poly", "Eyes", .23),
-        ("eyebrows", "eyebrow003" if profile["gender"] else "eyebrow007", "Eyebrows", .79),
-        ("hair", profile["hair"], "Hair", .72),
-        ("clothes", profile["clothes"], "Wardrobe", .83),
-        ("clothes", profile["shoes"], "Shoes", .76),
-    ):
-        obj = add_asset(body, folder, asset, "Clothes" if kind in ("Wardrobe", "Shoes") else kind)
-        obj.name = kind
-        adjust_material(obj, "NPC_" + kind, rough)
+    if adults:
+        import_adult_accessories(body, profile, assets, HumanService, adjust_material)
+    else:
+        skin = profile["skin"]
+        HumanService.set_character_skin(str(assets / "skins" / skin / (skin + ".mhmat")), body, skin_type="GAMEENGINE")
+        detail_maps(adjust_material(body, "NPC_Skin", .6), profile["age"])
+        for folder, asset, kind, rough in (
+            ("eyes", "low-poly", "Eyes", .23),
+            ("eyebrows", "eyebrow003" if profile["gender"] else "eyebrow007", "Eyebrows", .79),
+            ("hair", profile["hair"], "Hair", .72),
+            ("clothes", profile["clothes"], "Wardrobe", .83),
+            ("clothes", profile["shoes"], "Shoes", .76),
+        ):
+            obj = add_asset(body, folder, asset, "Clothes" if kind in ("Wardrobe", "Shoes") else kind)
+            obj.name = kind
+            adjust_material(obj, "NPC_" + kind, rough)
     add_face_target(body, "Blink", ["eye-left-closure", "eye-right-closure"])
     add_face_target(body, "Speak", ["mouth-parling"])
     body.name = "Skin"
+    if adults:
+        finish_adult(body, profile, texture)
     ExportService.bake_modifiers_remove_helpers(body, bake_masks=True, remove_helpers=True)
     if profile["role"] == "police":
-        police_cap(body)
+        police_cap(body, traffic=adults)
     bpy.ops.export_scene.gltf(filepath=str(output / (profile["id"] + ".glb")), export_format="GLB",
-                              export_animations=False, export_morph_normal=False, export_all_influences=False)
+                              export_animations=False, export_morph_normal=adults, export_all_influences=False)
     print("BUILT", profile["id"], flush=True)
 
 

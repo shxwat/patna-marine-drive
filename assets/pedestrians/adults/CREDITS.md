@@ -1,0 +1,14 @@
+# Patna adult review cast credits
+
+The five GLBs are fictional identities authored for Patna Simulation using MPFB and Blender. No photographs or likenesses from the visual reference sources are baked into them.
+
+| Source | Assets used | License and changes |
+| --- | --- | --- |
+| [MakeHuman system assets](https://static.makehumancommunity.org/assets/assetpacks/makehuman_system_assets.html) and [MPFB core assets](https://github.com/makehumancommunity/mpfb2/blob/3dd4b202ab5c2f1ac47e391d89302e0258ca3803/LICENSE.ASSETS.md) | Base topology, shape targets, rig, system Asian skins, `high-poly` eye meshes, `eyelashes01`, profile-selected eyebrows and hair, upper pieces of `male_casualsuit03`, `female_elegantsuit01`, `female_casualsuit01` | CC0. Sculpted and fitted to each identity, recoloured and packed to GLB. |
+| [Indian female skin](https://static.makehumancommunity.org/assets/assetpacks/skins01.html) by CutOff3D | Skin base colour for `patna-shop-worker` and `patna-traffic-officer` | CC0. Colour and material response adjusted, skin normals and roughness added. |
+| [Wool pants and harem pants](https://static.makehumancommunity.org/assets/assetpacks/pants01.html) by Margaret Toigo | Fitted trousers and loose salwar under the kurti | CC0. Recoloured and skinned. |
+| [Male and female Oxford shoes](https://static.makehumancommunity.org/assets/assetpacks/shoes02.html) by Mindfront | `mindfront_shoes_oxford_male`, `mindfront_shoes_oxford_female` | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/), as specified in the MHCLO files. Fitted, skinned, compressed and included in the GLBs. |
+| [Plain flat shoes and male flip-flop sandals](https://static.makehumancommunity.org/assets/assetpacks/shoes02.html) by Elvaerwyn | `elvs_flatshoe_plain1`, `elvs_male_flip_flop_sandals1` | CC BY, as specified in the publisher’s pack and MHCLO files. Those records list CC BY without a version. Fitted, skinned, compressed and included in the GLBs. |
+| [Mr Man Walking](https://sketchfab.com/3d-models/mr-man-walking-98ccac2b0e2845789b6f789978ca06ed) by Instinto Ideal Studio, [other existing animation credits](../../../CREDITS.md#mocap-animations-sketchfab-cc-by-40), [Universal Animation Library](https://quaternius.com/packs/universalanimationlibrary.html) and [Universal Animation Library 2](https://quaternius.com/packs/universalanimationlibrary2.html) by Quaternius | Retargeted motion in `motion.bin.gz` | Credited Sketchfab animations are CC BY 4.0. The Universal Animation libraries are CC0. The bundle contains retargeted joint tracks and gait metadata. |
+
+The striped and solid cloth treatments, saree panels and pallu, checked lungi, kurti panels, traffic cap and tabs, iris colour, skin detail, beard shading and supplemental hair cards are original work for this project. The source photographs used for direction are linked in [the Patna adult build notes](../../../tools/pedestrians/adults/README.md).

@@ -2,8 +2,8 @@ import * as THREE from 'three';
 
 const paletteMaterials = new WeakMap();
 
-export async function loadPedestrianCast(root, loader, loadMotion) {
-  const folder = new URL('assets/pedestrians/', root);
+export async function loadPedestrianCast(root, loader, loadMotion, { adults = false } = {}) {
+  const folder = new URL(adults ? 'assets/pedestrians/adults/' : 'assets/pedestrians/', root);
   const response = await fetch(new URL('roster.json', folder));
   if (!response.ok) throw new Error('Pedestrian roster could not be loaded');
   const entries = await response.json();
@@ -22,6 +22,10 @@ export async function loadPedestrianCast(root, loader, loadMotion) {
     model.traverse((mesh) => {
       if (!mesh.isSkinnedMesh) return;
       mesh.frustumCulled = false;
+      if (adults) {
+        mesh.userData.crowdDetail ??= mesh.parent?.userData.crowdDetail;
+        if (mesh.userData.crowdDetail === 2) mesh.visible = false;
+      }
       const material = mesh.material;
       material.envMapIntensity = .72;
       for (const key of ['map', 'normalMap', 'roughnessMap', 'metalnessMap']) {
@@ -36,7 +40,7 @@ export async function loadPedestrianCast(root, loader, loadMotion) {
       if (material.alphaTest > 0) material.alphaToCoverage = true;
       if (material.name === 'NPC_Skin') configureSkin(material);
     });
-    return [{ name: id, root: model, role, gender, palettes, card, pedestrian: true, ...motion[id] }];
+    return [{ name: id, root: model, role, gender, palettes, card, pedestrian: true, adults, ...motion[id] }];
   });
 }
 

@@ -5,18 +5,21 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { NodeIO } from '@gltf-transform/core';
 import { ALL_EXTENSIONS } from '@gltf-transform/extensions';
-import { dedup, draco, simplify, textureCompress, weld } from '@gltf-transform/functions';
+import { dedup, draco, prune, simplify, simplifyPrimitive, textureCompress, weld } from '@gltf-transform/functions';
 import { MeshoptSimplifier } from 'meshoptimizer';
 import draco3d from 'draco3dgltf';
 import sharp from 'sharp';
 
 const folder = path.dirname(fileURLToPath(import.meta.url));
-const output = path.resolve(folder, '../../assets/pedestrians');
-const input = process.argv[2];
+const [input, ...options] = process.argv.slice(2);
 if (!input) throw new Error('Pass the directory of GLBs exported by Blender.');
-const people = JSON.parse(await readFile(path.join(folder, 'people.json'), 'utf8'));
+const adults = options.includes('--adults');
+const selection = options.filter(arg => arg !== '--adults');
+const output = path.resolve(folder, adults ? '../../assets/pedestrians/adults' : '../../assets/pedestrians');
+const manifest = adults ? 'adults/people.json' : 'people.json';
+const people = JSON.parse(await readFile(path.join(folder, manifest), 'utf8'));
 await mkdir(output, { recursive: true });
-if (!process.argv[3]) {
+if (!selection.length) {
   const roster = people.map(({ id, role, gender, palettes, card }) => ({ id, role, gender, palettes, card }));
   await writeFile(path.join(output, 'roster.json'), JSON.stringify(roster, null, 2) + '\n');
 }
@@ -52,14 +55,85 @@ async function removeChestMarks(texture, marks) {
   texture.setImage(await sharp(output, { raw: source.info }).png().toBuffer());
 }
 
-for (const person of people.filter(({ id }) => !process.argv[3] || id === process.argv[3])) {
+function compactMeshes(doc) {
+  const root = doc.getRoot();
+  for (const node of root.listNodes()) {
+    const mesh = node.getMesh();
+    if (!mesh || !node.getSkin()) continue;
+    node.setExtras({ crowdDetail: 1 });
+    const name = node.getName();
+    const nearRatio = name === 'Shoes' ? .46 : name === 'Trousers' ? .68 : 1;
+    if (nearRatio < 1) {
+      for (const primitive of mesh.listPrimitives()) {
+        simplifyPrimitive(primitive, { simplifier: MeshoptSimplifier, ratio: nearRatio, error: .003 });
+      }
+    }
+    if (['Lashes', 'Hairline strands'].includes(name)) continue;
+    const compact = doc.createMesh(mesh.getName() + ' compact');
+    for (const source of mesh.listPrimitives()) {
+      const primitive = source.clone();
+      for (const target of primitive.listTargets()) primitive.removeTarget(target);
+      simplifyPrimitive(primitive, { simplifier: MeshoptSimplifier, ratio: .35, error: .008 });
+      compact.addPrimitive(primitive);
+    }
+    const lod = doc.createNode(node.getName() + ' compact').setMesh(compact).setSkin(node.getSkin())
+      .setMatrix(node.getMatrix()).setExtras({ crowdDetail: 2 });
+    const parent = node.getParentNode() ?? root.listScenes().find(scene => scene.listChildren().includes(node));
+    parent.addChild(lod);
+  }
+}
+
+async function hairColour(texture, grayAmount) {
+  const rgba = await sharp(texture.getImage()).ensureAlpha().raw().toBuffer({ resolveWithObject: true });
+  for (let i = 0; i < rgba.data.length; i += 4) {
+    const brightness = rgba.data[i] * .21 + rgba.data[i + 1] * .72 + rgba.data[i + 2] * .07;
+    const x = (i / 4) % rgba.info.width;
+    const strand = .58 + .42 * Math.sin(x * 1.9 + Math.sin(x * .1) * 1.4);
+    const tone = brightness * .67 + (215 - brightness) * grayAmount * strand * .87;
+    rgba.data[i] = tone * 1.04;
+    rgba.data[i + 1] = tone;
+    rgba.data[i + 2] = tone * .95;
+  }
+  texture.setImage(await sharp(rgba.data, { raw: rgba.info }).png().toBuffer());
+}
+
+async function beardShadow(texture, age) {
+  const rgba = await sharp(texture.getImage()).ensureAlpha().raw().toBuffer({ resolveWithObject: true });
+  const { width, height } = rgba.info;
+  for (let y = Math.floor(height * .426); y < height * .604; y++) {
+    const across = (y / height - .514) / .088;
+    for (let x = Math.floor(width * .857); x < width * .997; x++) {
+      const u = x / width;
+      const above = Math.exp(-(((u - .891 - across * across * .023) / .014) ** 2));
+      const below = Math.exp(-(((u - .961 + across * across * .034) / .029) ** 2));
+      const taper = Math.max(0, 1 - across * across) ** 1.9;
+      const intensity = (above + below * (.29 + .66 * age)) * taper;
+      const seed = ((Math.imul(x + 663, y + 1087) ^ Math.imul(x + y, 1047031)) >>> 0) % 173;
+      const speck = seed < 69 ? 1 : .18;
+      const at = (y * width + x) * 4;
+      for (let c = 0; c < 3; c++) {
+        const bristle = seed % 8 === 0 && age > .8 ? 169 : [55, 43, 36][c];
+        rgba.data[at + c] += (bristle - rgba.data[at + c]) * intensity * speck * (.33 + age * .17);
+      }
+    }
+  }
+  texture.setImage(await sharp(rgba.data, { raw: rgba.info }).png().toBuffer());
+}
+
+for (const person of people.filter(({ id }) => !selection.length || selection.includes(id))) {
   const doc = await io.read(path.join(input, person.id + '.glb'));
   const root = doc.getRoot();
   for (const mat of root.listMaterials()) {
     const name = mat.getName();
-    const alpha = name === 'NPC_Eyebrows' || name === 'NPC_Hair';
+    const alpha = name === 'NPC_Eyebrows' || name === 'NPC_Hair' || name === 'NPC_Lashes' || name === 'NPC_Hairline';
     mat.setAlphaMode(alpha ? 'MASK' : 'OPAQUE').setAlphaCutoff(name === 'NPC_Hair' ? .43 : .35);
     if (name === 'NPC_Skin') mat.setBaseColorFactor([...person.tone, 1]);
+    if (adults) {
+      if (name === 'NPC_Skin' && person.stubble) await beardShadow(mat.getBaseColorTexture(), person.age);
+      if (name === 'NPC_Hair') await hairColour(mat.getBaseColorTexture(), person.gray);
+      if (alpha) mat.setDoubleSided(true).setAlphaCutoff(name === 'NPC_Hair' ? .38 : .32);
+      continue;
+    }
     if (name === 'NPC_Hair' && person.role === 'elder') {
       const tex = mat.getBaseColorTexture();
       const rgba = await sharp(tex.getImage()).ensureAlpha().raw().toBuffer({ resolveWithObject: true });
@@ -79,19 +153,24 @@ for (const person of people.filter(({ id }) => !process.argv[3] || id === proces
       tex.setImage(await sharp(tex.getImage()).removeAlpha().grayscale().normalise().linear(.35, 134).toColourspace('srgb').png().toBuffer());
     }
   }
+  await doc.transform(weld());
+  if (adults) {
+    compactMeshes(doc);
+    await doc.transform(prune({ keepLeaves: true }));
+  } else {
+    await doc.transform(simplify({ simplifier: MeshoptSimplifier, ratio: .55, error: .0015 }));
+  }
   await doc.transform(
-    weld(),
-    simplify({ simplifier: MeshoptSimplifier, ratio: .55, error: .0015 }),
     dedup(),
-    textureCompress({ encoder: sharp, targetFormat: 'webp', resize: [1024, 1024], quality: 83, slots: /baseColorTexture/ }),
-    textureCompress({ encoder: sharp, targetFormat: 'webp', resize: [512, 512], quality: 82, slots: /normalTexture|metallicRoughnessTexture/ }),
+    textureCompress({ encoder: sharp, targetFormat: 'webp', resize: adults ? [2048, 2048] : [1024, 1024], quality: adults ? 91 : 83, slots: /baseColorTexture/ }),
+    textureCompress({ encoder: sharp, targetFormat: 'webp', resize: adults ? [1024, 1024] : [512, 512], quality: adults ? 90 : 82, slots: /normalTexture|metallicRoughnessTexture/ }),
   );
   for (const tex of root.listTextures()) {
     const bytes = tex.getImage();
     tex.setName('npc-' + createHash('sha256').update(bytes).digest('hex').slice(0, 24));
   }
   // Draco preserves morph accessors and leaves the glTF loader's joint naming intact.
-  await doc.transform(draco({ quantizePosition: 14, quantizeNormal: 11, quantizeTexcoord: 13,
+  await doc.transform(draco({ quantizePosition: adults ? 16 : 14, quantizeNormal: 11, quantizeTexcoord: 13,
     quantizeGeneric: 14 }));
   await io.write(path.join(output, person.id + '.glb'), doc);
   console.log(person.id);

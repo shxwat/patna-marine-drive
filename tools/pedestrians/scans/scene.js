@@ -27,9 +27,11 @@ export function setupPedestrianReview(game, names) {
       zone: 'road', ar: 'prom', home: { x: anchor.x, z: anchor.z }, spd: 0, v: 1.26, s: 1, timer: 120000, path: [], hp: 3, scanQA: true,
     };
     crowd.initPerson(person);
+    const gait = tpl.adults && (tpl.role === 'office' || tpl.role === 'police') ? 'walkF' : 'walk2';
+    if (tpl.adults && (tpl.role === 'elder' || tpl.role === 'vendor')) person.v = 1.06;
     Object.assign(person, { visualTpl, appearance: tpl.name, itpl: tpl.card ?? visualTpl, role: tpl.role, keep: 0,
       palette: tpl.palettes?.[0],
-      act: 'idle', idle: 'idle', gait: 'walk2', gait0: 'walk2', ph: .12 + i * .141, tempo: 1 });
+      act: 'idle', idle: 'idle', gait, gait0: gait, ph: .12 + i * .141, tempo: tpl.adults ? .89 + .055 * i : 1 });
     return person;
   });
   stageSubjects(game, people);
@@ -51,23 +53,40 @@ export function atDistance(game, person, distance, { draw = true, overview = fal
   const { world, walker, camS, camera } = game;
   const az = person.yaw + (distance >= 30 ? Math.PI : VIEW_YAW);
   const dx = Math.sin(az), dz = Math.cos(az);
-  const x = person.x + dx * distance, z = person.z + dz * distance;
+  let x = person.x + dx * distance, z = person.z + dz * distance;
   const yaw = Math.atan2(-dx, -dz);
   Object.assign(walker, { x: x + dx * .14, z: z + dz * .14, y: world.walkAt(x, z, person.y),
     yaw, speed: 0, vx: 0, vz: 0 });
   Object.assign(camS, { mode: 5, init: false, yaw, uYaw: 0, uPitch: distance < 2 ? .24 : .09, departed: true });
   game.renderer.domElement.ownerDocument.defaultView.__step(dt, [], false);
-  const head = frameHead && distance < 2 && person.av?.bones.Head?.getWorldPosition(camera.position).y;
-  const eye = head ? head + .13 : person.y + 1.54;
-  const target = head ? head + .065 : distance < 2 ? person.y + 1.41 : person.y + .97;
+  const head = frameHead && distance < 2 && person.av?.bones.Head;
+  let eye = person.y + 1.54, target = distance < 2 ? person.y + 1.41 : person.y + .97;
+  let aimX = person.x, aimZ = person.z;
+  if (head) {
+    const rest = person.av.tpl.root.getObjectByName(head.name);
+    const reference = rest.getWorldQuaternion(camera.quaternion.clone()).invert();
+    const forward = camera.position.clone().set(0, 0, 1).applyQuaternion(reference)
+      .applyQuaternion(head.getWorldQuaternion(camera.quaternion.clone()));
+    forward.y = 0;
+    forward.normalize();
+    const position = head.getWorldPosition(camera.position.clone());
+    x = person.x + forward.x * distance;
+    z = person.z + forward.z * distance;
+    eye = position.y + .13;
+    target = position.y + .065;
+    aimX = position.x;
+    aimZ = position.z;
+  }
   camera.position.set(x, eye, z);
-  camera.lookAt(person.x, target, person.z);
+  camera.lookAt(aimX, target, aimZ);
   camera.fov = overview ? 64 : 45;
   camera.near = .07;
   camera.updateProjectionMatrix();
   camera.updateMatrixWorld();
   if (draw) game.draw();
-  return { lod: person.vat ? 'instanced' : person.av?.scanNear?.visible ? 'LOD1' : person.av?.scanFar?.visible ? 'LOD2'
+  const nearDetail = person.av?.scanNear ?? person.av?.adultNear?.[0];
+  const lowDetail = person.av?.scanFar ?? person.av?.adultCompact?.[0];
+  return { lod: person.vat ? 'instanced' : nearDetail?.visible ? 'LOD1' : lowDetail?.visible ? 'LOD2'
     : person.av ? 'skinned' : 'card',
     metres: Math.hypot(camera.position.x - person.x, camera.position.z - person.z),
     sunHeight: game.ENV.sun.altitude, sceneFov: camera.fov };

@@ -1,0 +1,47 @@
+[
+  {
+    "id": "patna-clerk",
+    "role": "office",
+    "gender": 1,
+    "palettes": [
+      null
+    ],
+    "card": 3
+  },
+  {
+    "id": "patna-vendor",
+    "role": "vendor",
+    "gender": 1,
+    "palettes": [
+      null
+    ],
+    "card": 1
+  },
+  {
+    "id": "patna-saree-shopper",
+    "role": "elder",
+    "gender": 0,
+    "palettes": [
+      null
+    ],
+    "card": 2
+  },
+  {
+    "id": "patna-shop-worker",
+    "role": "everyday",
+    "gender": 0,
+    "palettes": [
+      null
+    ],
+    "card": 4
+  },
+  {
+    "id": "patna-traffic-officer",
+    "role": "police",
+    "gender": 0,
+    "palettes": [
+      null
+    ],
+    "card": 4
+  }
+]

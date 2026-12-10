@@ -101,6 +101,10 @@ export class Avatar {
       this.scanFar = this.root.getObjectByName(FAR_SCAN);
       this.scanContacts = new ScanContacts(this.root);
     }
+    if (tpl.adults) {
+      this.adultNear = this.meshes.filter(mesh => mesh.userData.crowdDetail === 1);
+      this.adultCompact = this.meshes.filter(mesh => mesh.userData.crowdDetail === 2);
+    }
     this.face = this.meshes.find((mesh) => mesh.morphTargetDictionary?.Blink !== undefined);
     this.mixer = new THREE.AnimationMixer(this.root);
     this.act = {};
@@ -108,7 +112,11 @@ export class Avatar {
     this.w = { idle: 1 }; this.cur = 'idle';
     this.act.idle.setEffectiveWeight(1);
     this.bones = getBones(this.root);
-    if (tpl.scan) this.scanPose = Object.values(this.bones).map(bone => [bone, bone.quaternion.clone()]);
+    if (tpl.adults && this.bones.Head) {
+      const invRest = this.bones.Head.getWorldQuaternion(new THREE.Quaternion()).invert();
+      this.headForward = new THREE.Vector3(0, 0, 1).applyQuaternion(invRest);
+    }
+    if (tpl.scan || tpl.adults) this.keyedPose = Object.values(this.bones).map(bone => [bone, bone.quaternion.clone()]);
     this.feet = ['Left', 'Right'].map((side) => ({
       thigh: this.bones[side + 'UpLeg'], shin: this.bones[side + 'Leg'], ankle: this.bones[side + 'Foot'],
       toe: this.bones[side + 'ToeBase'],
@@ -124,6 +132,21 @@ export class Avatar {
     this.mixer.stopAllAction(); this.mixer.uncacheRoot(this.root);
     this.scanContacts?.dispose();
     for (const skeleton of new Set(this.meshes.map(m => m.skeleton).filter(Boolean))) skeleton.dispose();
+  }
+
+  alignAdultGaze(strength) {
+    // Correct systematic chin tuck from the source rigs while keeping the
+    // keyed glance, torso movement and the crowd's awareness yaw.
+    const head = this.bones.Head;
+    head.getWorldQuaternion(pq);
+    pole.copy(this.headForward).applyQuaternion(pq);
+    const pitch = Math.atan2(pole.y, Math.hypot(pole.x, pole.z));
+    const comfort = -0.035 + 0.027 * Math.sin(this.gt * 1.28 + this.seed);
+    const correction = THREE.MathUtils.clamp((pitch - comfort) * .84, -.29, .20) * strength;
+    pole.crossVectors(Y, pole).normalize();
+    q.setFromAxisAngle(pole, correction).multiply(pq);
+    head.parent.getWorldQuaternion(pq);
+    head.quaternion.copy(pq.invert().multiply(q));
   }
 
   handTo(side, point, influence = 1) {
@@ -301,7 +324,7 @@ export class Avatar {
     a.time = Math.min(t, c.duration * 0.97);
     if (this.hipSet) { this.bones.Hips.position.copy(this.hipFrom); this.hipSet = false; }
     this.mixer.update(0);
-    if (this.scanPose) for (const [bone, pose] of this.scanPose) pose.copy(bone.quaternion);
+    if (this.keyedPose) for (const [bone, pose] of this.keyedPose) pose.copy(bone.quaternion);
     this.pt = 0; this.fw = 0;
     for (const f of this.feet) { f.weight = 0; f.planted = false; f.ok = false; }
   }
@@ -428,7 +451,7 @@ export class Avatar {
       f.rise = Math.max(0, sole - ry);
       // The fitted scan rest poses contain small sole height differences that should
       // disappear under body weight while keeping the mocap's swing clearance.
-      if (this.tpl.scan) {
+      if (this.keyedPose) {
         if (gait) f.rise *= 1 - THREE.MathUtils.smoothstep(f.weight, .58, .91);
         else if (motion.standing) f.rise = 0;
       }
@@ -453,7 +476,7 @@ export class Avatar {
       const vertical = groundAt && this.sole && f.ground !== undefined;
       if (!vertical && f.weight < 0.03) return;
       f.ankle.getWorldPosition(current);
-      const hold = this.tpl.scan && gait ? THREE.MathUtils.smoothstep(f.weight, 0, .96) : f.weight;
+      const hold = this.keyedPose && gait ? THREE.MathUtils.smoothstep(f.weight, 0, .96) : f.weight;
       if (hold >= 0.03) target.copy(f.lock).sub(current).clampLength(0, 0.30).multiplyScalar(hold).add(current);
       else target.copy(current);
       if (vertical) target.y += f.ground + f.rise + (f.lift || 0) - this.soleY(i);
@@ -567,7 +590,7 @@ export class Avatar {
     this.gt = (this.gt || 0) + dt; this.tempo = tempo;
     // On compressed clips the mixer skips constant keys. Restore the last keyed
     // pose before solving again to keep IK and head offsets from accumulating.
-    if (this.scanPose) for (const [bone, pose] of this.scanPose) bone.quaternion.copy(pose);
+    if (this.keyedPose) for (const [bone, pose] of this.keyedPose) bone.quaternion.copy(pose);
     if (motion.down && this.tpl.clips[motion.down[0]]) {
       if (this.callPhone) this.callPhone.visible = false;
       this.downPose(motion.down[0], motion.down[1], dt);
@@ -609,7 +632,7 @@ export class Avatar {
     }
     if (this.hipSet) { this.bones.Hips.position.copy(this.hipFrom); this.hipSet = false; }
     this.mixer.update(dt);
-    if (this.scanPose) for (const [bone, pose] of this.scanPose) pose.copy(bone.quaternion);
+    if (this.keyedPose) for (const [bone, pose] of this.keyedPose) pose.copy(bone.quaternion);
     poseFace(this, motion, speed, act);
     if (motion.steady) this.steady(motion.steady * THREE.MathUtils.smoothstep(speed, 0.1, 0.7) * (1 - THREE.MathUtils.smoothstep(speed, 1.9, 2.5)) * (1 - this.fw), dt);
     if (motion.balance) {
@@ -631,6 +654,9 @@ export class Avatar {
         b.parent.getWorldQuaternion(pq);
         b.quaternion.copy(pq.invert().multiply(q));
       }
+    }
+    if (this.headForward && !fighting && flinch < .02 && (motion.standing || speed > .12)) {
+      this.alignAdultGaze(1 - THREE.MathUtils.smoothstep(speed, 1.7, 3.4));
     }
     // stance legs only while (nearly) standing: an approaching fighter runs normally
     const stance = this.fw * (1 - THREE.MathUtils.smoothstep(speed, 0.45, 1.3));
@@ -678,7 +704,7 @@ export class AvatarPool {
   constructor(scene, capacity = 90, { far = false } = {}) {
     this.scene = scene;
     this.capacity = capacity;
-    this.templates = [...A.people, ...(A.pedestrians || []), ...(A.scanReview || [])];
+    this.templates = [...A.people, ...(A.pedestrians || []), ...(A.scanReview || []), ...(A.adultReview || [])];
     this.free = this.templates.map(() => []);
     this.active = new Set();
     this.count = 0;
@@ -783,6 +809,11 @@ export class AvatarPool {
         const near = d2 < (a.scanNear.visible ? 8.5 : 7.5) ** 2;
         a.scanNear.visible = near;
         a.scanFar.visible = !near;
+      }
+      if (a.adultNear) {
+        const detail = d2 < (a.adultNear[0].visible ? 8.5 : 7.5) ** 2;
+        for (const mesh of a.adultNear) mesh.visible = detail;
+        for (const mesh of a.adultCompact) mesh.visible = !detail;
       }
       if (p.doPunch) { a.punch(p.doPunch); p.doPunch = 0; }
       p.poseTime = (p.poseTime || 0) + dt;

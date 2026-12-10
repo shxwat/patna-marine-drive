@@ -13,7 +13,9 @@ const ROOT = new URL('../', location.href).href;
 const params = new URLSearchParams(location.search);
 const npc = params.has('npc');
 const scan = params.get('npc') === 'scans';
-const folder = scan ? 'assets/pedestrians/scans/' : npc ? 'assets/pedestrians/' : 'assets/models/crowd/';
+const adults = params.get('npc') === 'adults';
+const folder = scan ? 'assets/pedestrians/scans/' : adults ? 'assets/pedestrians/adults/'
+  : npc ? 'assets/pedestrians/' : 'assets/models/crowd/';
 const roster = npc ? await fetch(ROOT + folder + 'roster.json').then(r => r.json()) : null;
 const models = roster ? roster.map(({id}) => id) : AVATARS;
 async function templates() {
@@ -25,7 +27,7 @@ async function templates() {
   const UAL = { ual1: { crouch: 'Crouch_Idle_Loop', talkI: 'Idle_Talking_Loop', sitI: 'Sitting_Idle_Loop', sitT: 'Sitting_Talking_Loop', walkF: 'Walk_Formal_Loop', walkM: 'Walk_Loop', sprint: 'Sprint_Loop', jab: 'Punch_Jab', cross: 'Punch_Cross', recoil: 'Hit_Chest', hitHead: 'Hit_Head', fall: 'Death01', idle2: 'Idle_Loop', roll: 'Roll', hop: 'Jump_Start', land: 'Jump_Land' },
     ual2: { eat: 'Consume', fold: 'Idle_FoldArms_Loop', no: 'Idle_No_Loop', railC: 'Idle_Rail_Call', rail: 'Idle_Rail_Loop', phoneI: 'Idle_TalkingPhone_Loop', carry: 'Walk_Carry_Loop', yes: 'Yes', hook: 'Melee_Hook', knock: 'Hit_Knockback', getup: 'LayToIdle' } };
   const [xb, list, extra, ual] = await Promise.all([
-    loader.loadAsync(ROOT + 'tools/sources/Xbot.glb'),
+    adults ? null : loader.loadAsync(ROOT + 'tools/sources/Xbot.glb'),
     Promise.all(models.map((n) => loader.loadAsync(ROOT + folder + n + '.glb'))),
     Promise.all(Object.entries(EXTRA).map(async ([k, [f, fps = 30, o]]) => {
       const g = await loader.loadAsync(ROOT + `tools/sources/anims/${f}.glb`);
@@ -41,13 +43,19 @@ async function templates() {
   list.forEach((g, i) => {
     const root = g.scene;
     const clips = {};
-    for (const n of ['idle', 'walk', 'run', 'agree', 'headShake']) clips[n] = retargetClip(root, xb.scene, clip(n), 30, { anatomicalHands: npc });
+    if (xb) for (const n of ['idle', 'walk', 'run', 'agree', 'headShake']) clips[n] = retargetClip(root, xb.scene, clip(n), 30, { anatomicalHands: npc });
     for (const e of extra) clips[e.k] = retargetClip(root, e.scene, e.clip, e.fps, { anatomicalHands: npc });
     for (const e of ual.flat()) if (e.clip) clips[e.k] = retargetClip(root, e.scene, e.clip, 30, { restClip: e.rest, anatomicalHands: npc });
     // Men and the teen walk with the UAL male walk; the Xbot walk (narrow one-line footfall, hip sway,
     // high arm carry) stays with the women. UAL Sprint (natural pace ~4.8 m/s) is the men's top gait above
     // 3.6 m/s. UAL Jog_Fwd covers the same ground per cycle as the sprint, so the jog stays on the Xbot run.
-    if (roster ? roster[i].gender === 1 : !/^woman/.test(models[i])) clips.walk = clips.walkM;
+    if (adults) {
+      clips.idle = clips.idle2;
+      clips.walk = clips.walkM;
+      clips.run = clips.sprint;
+      clips.agree = clips.yes;
+      clips.headShake = clips.no;
+    } else if (roster ? roster[i].gender === 1 : !/^woman/.test(models[i])) clips.walk = clips.walkM;
     else delete clips.sprint;
     delete clips.walkM;
     const person = { name: models[i], root, clips };

@@ -80,6 +80,7 @@ export class FarCrowd {
     }
     root.traverse((source) => {
       if (!source.isSkinnedMesh || (tpl.scan && source.name !== FAR_SCAN)) return;
+      if (tpl.adults && (source.userData.crowdDetail !== 2 || /^(Eyes|Eyebrows) compact$/.test(source.name))) return;
       const { skeleton, bindMatrix } = source;
       let rig = rigs.find((r) => r.bind.equals(bindMatrix) && r.skeleton.bones.length === skeleton.bones.length
         && skeleton.bones.every((bone, i) => bone === r.skeleton.bones[i] && skeleton.boneInverses[i].equals(r.skeleton.boneInverses[i])));
