@@ -33,6 +33,7 @@ import { supportsInteraction, VehicleInteractions, AI_TAKE_SPEED } from './gamep
 import { createInspector } from './gameplay/inspection.js';
 import { Sound } from './audio/index.js';
 import { createFullMap } from './ui/fullmap.js';
+import { createSourceOverlay } from './ui/source-overlay.js';
 import { loadAll, loadHi, A, VARIANTS, seatedPerson, bikeRider, wearHelmet } from './core/assets.js';
 import { FORTUNER_CABIN } from './vehicles/car-interior.js';
 import { createCityLife } from './env/city-life.js';
@@ -453,6 +454,7 @@ if (startOnFoot) {
   walker.group.position.set(walker.x, walker.y, walker.z);
   walker.group.rotation.y = walker.yaw;
 }
+const sourceOverlay = createSourceOverlay(scene, world);
 const fullmap = createFullMap({ real: REAL, world, scene, hud, getFocus: () => mode === 'car' ? car : walker, getPolice: () => police?.active ?? [],
   onPause: (p) => { sound.pause(p); clearInput(); touch.show(started && !p && !menu.open); } });
 for (const v of traffic.vehicles) if (Math.hypot(v.x - car.x, v.z - car.z) < 30) traffic.hide(v);
@@ -1000,6 +1002,9 @@ function step(dt, draw = true) {
   if (once.has('KeyY')) hud.toast(weather.cycle());
   if (once.has('KeyP') && post && aoMode) { settings.ao = !post.ao; saveSettings(); hud.toast(post.setAO(settings.ao ? aoMode : false) ? 'Ambient occlusion on' : 'Ambient occlusion off'); }
   if (once.has('F3')) inspector.toggle();
+  // O: source-data overlay (OSM roads vs the world, building height provenance); I: the building ahead
+  if (once.has('KeyO')) sourceOverlay.toggle(mode === 'car' ? car : walker).then((on) => hud.toast(on ? 'Source overlay: white = OSM road matched, magenta = missing · outlines: green recorded, cyan 2.5D, amber estimated, red procedural' : 'Source overlay off'));
+  if (once.has('KeyI')) hud.toast(sourceOverlay.inspect(camera));
   if (once.has('KeyR')) resetCar();
   if (mode === 'car' && started) {   // turn indicators / hazards on the car being driven
     if (once.has('KeyQ')) car.signal && hud.toast(car.signal(1));
@@ -1247,6 +1252,7 @@ function drawFrame(dt = t - presentedTime, alpha = 1) {
   world.treeFocus(camera.position.x, camera.position.z);
   const sceneryFocus = captureFocus || (mode === 'foot' ? walker : car);
   world.updateScenery(camera, dt, sceneryFocus);
+  sourceOverlay.update(sceneryFocus);
   if (streaming) {
     if (world.streetTiles) {
       world.streetTiles.focalPixels = renderer.domElement.height * camera.projectionMatrix.elements[5] * .5;

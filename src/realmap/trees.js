@@ -7,7 +7,7 @@
 // (tall, narrow, grey-green). Shrubs reuse the leaf-cluster cards as small domes.
 import * as THREE from 'three';
 import { GROUND } from './data.js';
-import { STREET_W } from './city.js';
+import { streetWidth } from './network.js';
 import { loader } from '../core/assets.js';
 import { treeImpostor } from './tree-impostor.js';
 import { BOTANY, barkMaterial } from './botany.js';
@@ -175,7 +175,7 @@ function treeSpots({ land, streets, index, R, quality, extra, built }) {
   // street trees (neem, peepal, ashoka lines) on bigger roads
   for (const s of streets) {
     if (s.cls > 3) continue;
-    const off = STREET_W[s.cls] / 2 + 0.6;
+    const off = streetWidth(s) / 2 + 0.6;
     for (let i = 0; i + 1 < s.pts.length; i++) {
       const [ax, az] = s.pts[i], [bx, bz] = s.pts[i + 1], L = Math.hypot(bx - ax, bz - az);
       if (index.about((ax + bx) / 2, (az + bz) / 2) > 1500) continue;

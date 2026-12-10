@@ -74,6 +74,11 @@ const links = read('road.json').links;
 const linkStreets = new Set(links.map((l) => l.streetKey).filter(Boolean));
 const ways = read('streets.json').s.filter(([, br, flat]) => !br && !linkStreets.has(streetKey(flat)))
   .map(([cls, , flat]) => ({ cls, pts: ring(flat) })).filter((w) => w.pts.length > 1);
+// a main street's real carriageway (street-widths.py, from its mapped lanes or width), as src/realmap/network.js
+// streetWidth; the footpath still reaches the class building line, so it takes up what the carriageway gave back
+const widths = unified && fs.existsSync(path.join(OSM, 'city/street-widths.json')) ? JSON.parse(fs.readFileSync(path.join(OSM, 'city/street-widths.json'))).widths : {};
+const widthKey = (pts) => { const a = pts[0], b = pts.at(-1); return `${a[0].toFixed(1)},${a[1].toFixed(1)}/${b[0].toFixed(1)},${b[1].toFixed(1)}`; };
+for (const w of ways) w.w = (w.cls <= 2 && widths[widthKey(w.pts)]?.[0]) || WIDTH[w.cls];
 function groundSpans(joins) {
   const spans = []; let from = -1;
   for (const [i, type] of [...joins].sort((a, b) => a[0] - b[0])) {
@@ -87,7 +92,7 @@ for (const l of links) {
   if (!l.streetKey || l.streetClass == null || l.br) continue;
   for (const [a, b] of groundSpans(l.joins || [])) {
     const pts = []; for (let i = a; i <= b; i++) pts.push([l.p[i * 2], l.p[i * 2 + 1]]);
-    if (pts.length > 1) ways.push({ cls: l.streetClass, pts });
+    if (pts.length > 1) ways.push({ cls: l.streetClass, pts, w: WIDTH[l.streetClass] });
   }
 }
 
@@ -112,10 +117,9 @@ function trimmed(pts, a, b) {
 // ---------------------------------------------------------------- layers
 console.time('union');
 const raw = [[], [], []];
-for (let cls = 0; cls < WIDTH.length; cls++) {
-  const paths = ways.filter((w) => w.cls === cls).map((w) => toPath(w.pts));
-  if (paths.length) raw[LAYER_OF[cls]].push(...offset(paths, WIDTH[cls] / 2, EndType.etOpenRound));
-}
+const byWidth = new Map();
+for (const w of ways) { const k = LAYER_OF[w.cls] + '|' + w.w; if (!byWidth.has(k)) byWidth.set(k, []); byWidth.get(k).push(toPath(w.pts)); }
+for (const [k, paths] of byWidth) { const [layer, width] = k.split('|').map(Number); raw[layer].push(...offset(paths, width / 2, EndType.etOpenRound)); }
 const grade = raw.map((paths) => union(paths));
 const whole = union([...grade[0], ...grade[1], ...grade[2]]);
 // footpaths: the main roads buffered by their footpath, less every carriageway and the at-grade junction links

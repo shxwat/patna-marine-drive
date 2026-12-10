@@ -9,7 +9,7 @@
 //    soft contact shadow on the ground.
 import * as THREE from 'three';
 import { rng } from '../core/geo.js';
-import { STREET_WIDTHS, FOOTPATH } from './network.js';
+import { FOOTPATH, streetWidth } from './network.js';
 import { HouseKit, FH, PLINTH, houseMaterials, paintFor } from '../world/city-houses.js';
 import { CELL, cellUV } from '../world/city-atlas.js';
 import { GROUND } from './data.js';
@@ -35,7 +35,7 @@ export function specFor(b, landmark) {
   const area = Math.abs(areaOf(b.pts));
   let floors = Math.max(1, Math.min(18, Math.round((b.h - 0.9) / FH)));
   // Microsoft heights are estimates: break up runs of equal heights a little (Patna: 2-5 storeys, mostly 3-4)
-  if (!b.osm || !b.tagged) { const r = R(); if (area < 40) floors = Math.min(floors, 2); else if (r < 0.18) floors = Math.max(1, floors - 1); else if (r > 0.86 && floors < 6) floors++; }
+  if (b.hsrc ? b.hsrc === 'estimated' : (!b.osm || !b.tagged)) { const r = R(); if (area < 40) floors = Math.min(floors, 2); else if (r < 0.18) floors = Math.max(1, floors - 1); else if (r > 0.86 && floors < 6) floors++; }
   let kind = 'plaster';
   const kr = R();
   if (b.type === 4 || b.type === 7 || (area < 22 && floors === 1)) kind = 'shed';
@@ -545,7 +545,7 @@ export function realHouses(scene, { buildings, groundAt, streets, streetCls, onN
   const poleRows = new Map();
   for (const st of streets || []) {
     if (st.cls < 1 || st.cls > 4 || st.y || st.br) continue;
-    const off = STREET_WIDTHS[st.cls] / 2 + FOOTPATH[st.cls] * .7 + .7;
+    const off = streetWidth(st) / 2 + FOOTPATH[st.cls] * .7 + .7;
     let next = 8, prev = null, index = 0;
     for (let i = 0; i + 1 < st.pts.length; i++) {
       const [ax, az] = st.pts[i], [bx, bz] = st.pts[i + 1];

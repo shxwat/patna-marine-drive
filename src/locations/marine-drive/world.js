@@ -2,7 +2,7 @@ import { isUnifiedCity } from '../geography.js';
 import { cityTransform } from '../patna-junction/geo.js';
 import { templePlazaContains, forecourtContains, templeTrees } from '../patna-junction/forecourt.js';
 import { DistrictOverview } from '../../stream/district-overview.js';
-import { maidanOutline, patchOverview, GOLGHAR_PARK, inGolgharPark } from '../../realmap/landmark-patch.js';
+import { maidanOutline, maidanOpen, patchOverview, GOLGHAR_PARK, inGolgharPark } from '../../realmap/landmark-patch.js';
 import { StreetTiles } from '../../stream/street-tiles.js';
 // Real-scale JP Ganga Path world (location "marine-drive", src/locations/marine-drive/index.js). Built from OpenStreetMap (assets/osm/, see tools/osm/).
 // Returns the same interface as world.js buildWorld so player.js / main.js work unchanged:
@@ -170,7 +170,7 @@ export async function buildRealWorld(scene, quality = {}, opts = {}) {
 
   await stage('Raising the city');
   // ---------- city ----------
-  const streets = decodeStreets(osm.streets, new Set(osm.road.links.map(link => link.streetKey).filter(Boolean)));
+  const streets = decodeStreets(osm.streets, new Set(osm.road.links.map(link => link.streetKey).filter(Boolean)), osm.streetWidths);
   // Microsoft detections inside the river polygon are boats / sand-bar huts that fall in the water: drop them
   // [int] and the footprints on the river side of the road (floodplain, sand, water: real-river's region R), only
   // along the road itself so the far bank and the old city past the road ends keep theirs
@@ -497,6 +497,8 @@ export async function buildRealWorld(scene, quality = {}, opts = {}) {
     }
     return false;
   };
+  // the building record standing at (x, z), for the provenance inspector
+  W.buildingAt = (x, z) => { for (const b of nearbyFootprints(x, z, 1)) if (insideFootprint(b.pts, x, z)) return b; return null; };
   W.audioBlockedAt = (x, y, z) => {
     const tile = [...nearbyFootprints(x,z,0)];
     if (!tile?.length) return false;
@@ -675,6 +677,30 @@ export async function buildRealWorld(scene, quality = {}, opts = {}) {
       else forecourtTrees.set(golKey, [entry]);
     }
     stats.golgharParkTrees = parkTrees.length;
+    // Gandhi Maidan: the middle is open ground (maidanOpen drops the baked trees there); its old trees stand in a
+    // band inside the boundary wall, a row 6 m in every 9 m and a broken second row behind it.
+    const maidanRing = maidanOutline(land), maidanTrees = [];
+    for (let i = 0; i < maidanRing.length; i++) {
+      const [ax, az] = maidanRing[i], [bx, bz] = maidanRing[(i + 1) % maidanRing.length], L = Math.hypot(bx - ax, bz - az);
+      if (L < 0.5) continue;
+      let nx = -(bz - az) / L, nz = (bx - ax) / L;
+      if (!maidanOpen(maidanRing, (ax + bx) / 2 + nx * 30, (az + bz) / 2 + nz * 30, 0)) { nx = -nx; nz = -nz; }
+      for (let t = 0; t < L; t += 3) for (const [inset, keep] of [[6, 1], [12.5, .45]]) {
+        const x = ax + (bx - ax) * t / L + nx * inset, z = az + (bz - az) * t / L + nz * inset, k = x * 3.1 + z * 7.7;
+        if (hash(k, 1.3) > keep || !maidanOpen(maidanRing, x, z, inset - 2)) continue;
+        if (Math.hypot(x + 137.1, z - 253.5) < 26 || (streetCls && streetCls(x, z, 2.6) >= 0)) continue;   // the Gandhi statue's plaza
+        if (maidanTrees.some(([px, pz]) => Math.hypot(px - x, pz - z) < 8.5)) continue;
+        maidanTrees.push([x, z, k]);
+      }
+    }
+    for (const [gx, gz, k] of maidanTrees) {
+      const r = hash(k, 5.3), scale = .9 + r * .4, sp = r < .45 ? 0 : r < .8 ? 1 : 2, key = Math.floor(gx / size) + ':' + Math.floor(gz / size);
+      const matrix = new THREE.Matrix4().makeRotationY(hash(k, 2.9) * 6.283).scale(new THREE.Vector3(scale, scale, scale)).setPosition(gx, terrain.at(gx, gz) + .02, gz);
+      const entry = [sp, ...matrix.elements, .88 + r * .06, .97, .82];
+      if (forecourtTrees.has(key)) forecourtTrees.get(key).push(entry);
+      else forecourtTrees.set(key, [entry]);
+    }
+    stats.gandhiMaidanTrees = maidanTrees.length;
     const { origin, scaleZ } = cityTransform;
     W.streetTiles.onInstall = (tile, records, foliage) => {
       if (foliage.length) {
@@ -683,7 +709,7 @@ export async function buildRealWorld(scene, quality = {}, opts = {}) {
         const nearTemple = Math.abs((tile.x + .5) * size - origin.x) < size &&
           Math.abs((tile.z + .5) * size - origin.z) < size;
         const outsidePaving = foliage.filter(row => !parkLandmarkPaving(row[13], row[15]) &&
-          !(row[0] < 5 && inGolgharPark(row[13], row[15])) &&
+          !(row[0] < 5 && (inGolgharPark(row[13], row[15]) || maidanOpen(maidanRing, row[13], row[15]))) &&
           !(nearTemple && templePlazaContains(row[13] - origin.x, (row[15] - origin.z) / scaleZ)));
         // The authored trees reuse the tile's existing impostor draw and near-LOD pool.
         if (plaza && foliage.some(row => row[0] < 5)) outsidePaving.push(...plaza);

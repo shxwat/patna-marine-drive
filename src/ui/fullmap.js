@@ -156,7 +156,7 @@ const HTML = `
   <div><span class="sw dot" style="background:linear-gradient(90deg,${PAL.police[0]} 50%,${PAL.police[1]} 50%)"></span>Police</div>
   <div><span class="sw dot" style="background:#e9c27a;border:2px solid #0b0e13"></span>Ghat · landmark</div>
 </div>
-<div class="fm-credit">Map data © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap contributors</a> · Microsoft Building Footprints · ODbL</div>`;
+<div class="fm-credit">Map data © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap contributors</a> · Overture Maps · Microsoft Building Footprints · ODbL · building heights: Google Open Buildings 2.5D (CC BY 4.0)</div>`;
 
 export function createFullMap({ real, world, scene, hud, getFocus, getPolice = () => [], onPause = () => {} }) {
   const style = document.createElement('style'); style.textContent = CSS; document.head.appendChild(style);

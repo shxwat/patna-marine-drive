@@ -9,6 +9,13 @@ export const STREET_WIDTHS = [17, 13, 10, 7, 5, 4];
 export const FOOTPATH = [2.2, 2, 1.5, 0, 0, 0];
 // Clear width either side of a street centreline that footprints give way to: carriageway, footpath, a margin.
 export const streetClear = (cls) => STREET_WIDTHS[cls] / 2 + FOOTPATH[cls] + 0.3;
+// A main street's real carriageway, from its mapped lanes or width (assets/osm/city/street-widths.json, s.w), else its
+// class width. The building line does not move: what a street is narrower than its class goes to its footpath
+// (streetFootpath), so the paved frontage, the cleared footprints and streetClear stay as they were.
+export const streetWidth = (s) => s.w || STREET_WIDTHS[s.cls];
+export const streetFootpath = (s) => FOOTPATH[s.cls] + (STREET_WIDTHS[s.cls] - streetWidth(s)) / 2;
+// street-widths.json key: the street's end points in metres (tools/osm/street-widths.py)
+export const streetWidthKey = (pts) => { const a = pts[0], b = pts.at(-1); return `${a[0].toFixed(1)},${a[1].toFixed(1)}/${b[0].toFixed(1)},${b[1].toFixed(1)}`; };
 
 // Footprints standing on a mapped ramp or on an arterial street (misaligned detections): the asphalt is drawn
 // through them and they are solid to the car, an invisible-looking wall in the middle of the road. Drop the

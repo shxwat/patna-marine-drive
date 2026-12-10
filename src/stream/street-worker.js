@@ -31,11 +31,13 @@ self.onmessage = async ({ data }) => {
   const timeout = setTimeout(() => controller.abort(), 20000);
   requests.set(id, controller);
   try {
-    const [input, buildings, foliageBuffer] = await Promise.all([
+    const [input, allBuildings, foliageBuffer] = await Promise.all([
       url ? unpack(url, controller.signal).then(r => r.arrayBuffer()) : null,
       data.buildings ? unpack(data.buildings, controller.signal).then(r => r.json()) : [],
       data.foliage ? unpack(data.foliage, controller.signal).then(r => r.arrayBuffer()) : new ArrayBuffer(0),
     ]);
+    // procedural infill is flagged `estimated`: hidden entirely (drawn and solid alike) when the player turns it off
+    const buildings = data.hideEstimated ? allBuildings.filter((b) => !b.estimated && !b.infill) : allBuildings;
     const soft = (x, z) => {
       const c = land.classAt(x, z);
       return c === 1 || c === 2 || c === 6 || river[Math.floor((x - grid.x0) / grid.G) * grid.nz + Math.floor((z - grid.z0) / grid.G)] === 1;

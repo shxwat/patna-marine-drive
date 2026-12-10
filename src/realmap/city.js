@@ -1,6 +1,6 @@
 // Real OSM building footprints (extruded), procedural infill along the real street grid where OSM has
 // no footprints yet, real shop signboards on facades, the street network and rooftop water tanks.
-import { roadFrame, STREET_WIDTHS } from './network.js';
+import { roadFrame, STREET_WIDTHS, streetWidth, streetWidthKey } from './network.js';
 import { streetKey } from './data.js';
 import * as THREE from 'three';
 import { Tiles } from './batch.js';
@@ -41,15 +41,19 @@ export const insideFootprint = (pts, x, z) => {
 
 // ---------------------------------------------------------------- streets
 export const STREET_W = STREET_WIDTHS;
-export function decodeStreets(list, junctionStreets) {
+export function decodeStreets(list, junctionStreets, widths) {
   return list.filter(([, , flat]) => !junctionStreets?.has(streetKey(flat)))
-    .map(([cls, br, flat, name]) => ({ cls, br, pts: ring(flat), name }));
+    .map(([cls, br, flat, name]) => {
+      const s = { cls, br, pts: ring(flat), name }, w = widths && cls <= 2 && !br && widths[streetWidthKey(s.pts)];
+      if (w) { s.w = w[0]; s.wsrc = w[1]; }
+      return s;
+    });
 }
 export function buildStreets(streets, T, groundAt) {
   const col = new THREE.Color();
   for (const s of streets) {
     if (s.br) continue; // Elevated ways are built by the bridge renderer.
-    const w = STREET_W[s.cls] / 2;
+    const w = streetWidth(s) / 2;
     col.setHex(s.cls <= 1 ? 0x26282e : s.cls <= 3 ? 0x2f3238 : 0x393c43);
     const frames = roadFrame(s.pts);
     const heights = s.pts.map(([x, z]) => groundAt(x, z) + 0.047 - s.cls * 0.004);

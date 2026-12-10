@@ -1,3 +1,4 @@
+import { settings } from '../core/settings.js';
 import * as THREE from 'three';
 import { streetLiftAt } from '../realmap/street-surface.js';
 
@@ -102,7 +103,7 @@ export class StreetTiles {
       if (t.pending || t.mesh || !t.wanted) continue;
       const id = ++this.serial; t.pending = true; t.cancelling = false; this.running.set(id, t);
       const foliageFile = t[this.low ? 'low' : 'high'];
-      this.worker.postMessage({ id, foliage: foliageFile && new URL(foliageFile, this.base).href, url: t.url, buildings: t.buildings, size: this.size });
+      this.worker.postMessage({ id, foliage: foliageFile && new URL(foliageFile, this.base).href, url: t.url, buildings: t.buildings, size: this.size, hideEstimated: !settings.estimatedBuildings });
     }
   }
   install(tile, { parts, contact, buildings, foliage }) {

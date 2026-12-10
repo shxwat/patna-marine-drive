@@ -33,6 +33,7 @@ export function createMenu({ settings, save, apply, quality, actions, onToggle }
           <p class="note" data-note></p>
           <label class="row check"><span>Ambient occlusion</span><input type="checkbox" data-key="ao"></label>
           <label class="row check"><span>Film grain and vignette</span><input type="checkbox" data-key="grain"></label>
+          <label class="row check"><span>Estimated buildings<br><small>houses no dataset records; applies as districts load</small></span><input type="checkbox" data-key="estimatedBuildings"></label>
           <label class="row"><span>Bloom</span><input type="range" min="0" max="1.6" step="0.05" data-key="bloom"></label>
           <label class="row"><span>Camera motion</span><input type="range" min="0" max="1" step="0.05" data-key="shake"></label>
           <h3>Controls and sound</h3>

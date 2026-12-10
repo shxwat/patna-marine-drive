@@ -1,7 +1,7 @@
 // Player settings kept between visits. A URL parameter always wins for the visit it is given in
 // (?q=low, ?shake=0), which is what the capture and check tools rely on.
 const KEY = 'gangapath.settings.v1';
-const DEFAULTS = { quality: 'auto', ao: true, bloom: 1, grain: true, shake: 1, sensitivity: 1, volume: 0.8, sound: true };
+const DEFAULTS = { quality: 'auto', ao: true, bloom: 1, grain: true, shake: 1, sensitivity: 1, volume: 0.8, sound: true, estimatedBuildings: true };
 
 function store() {
   try { const s = window.localStorage; s.getItem(KEY); return s; } catch { return null; }
@@ -11,6 +11,8 @@ function read() {
 }
 
 export const settings = read();
+// ?infill=0 hides the procedural infill (buildings no dataset records, only estimated) for the visit
+{ const v = new URLSearchParams(location.search).get('infill'); if (v != null) settings.estimatedBuildings = v !== '0'; }
 // false in private modes and with site storage blocked: choices then last for the visit only
 export const canSave = () => { try { const s = store(); if (!s) return false; s.setItem(KEY + '.probe', '1'); s.removeItem(KEY + '.probe'); return true; } catch { return false; } };
 export function saveSettings() {

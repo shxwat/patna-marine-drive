@@ -77,6 +77,17 @@ export function maidanOutline(land) {
 function maidanContains(ring, x, z) {
   return x > -590 && x < -65 && z > 220 && z < 820 && inside(ring, x, z);
 }
+// The open middle of Gandhi Maidan: the real ground is bare grass for rallies and the Republic Day parade, its trees
+// stand only in a band along the boundary wall. True more than `edge` metres inside the outline.
+export function maidanOpen(ring, x, z, edge = 18) {
+  if (!ring.length || !maidanContains(ring, x, z)) return false;
+  for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
+    const [ax, az] = ring[j], [bx, bz] = ring[i], dx = bx - ax, dz = bz - az;
+    const t = Math.max(0, Math.min(1, ((x - ax) * dx + (z - az) * dz) / (dx * dx + dz * dz || 1)));
+    if (Math.hypot(x - ax - dx * t, z - az - dz * t) < edge) return false;
+  }
+  return true;
+}
 
 // Mutates `list` in place (removals splice). Returns the number of records touched.
 export function patchLandmarks(list, maidan, courtModel = false) {

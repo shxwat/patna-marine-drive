@@ -3,7 +3,7 @@
 import { rng } from '../core/geo.js';
 import { SpatialGrid } from './city.js';
 import { OpenLane, polyPoints } from './lanes.js';
-import { roadFrame, STREET_WIDTHS } from './network.js';
+import { roadFrame, streetWidth } from './network.js';
 
 const joins = [
   [[-1017.2, -998.5], [-1180.8, -1724.5]], // westbound through carriageway past the High Court
@@ -222,7 +222,7 @@ export function streetThelaSpots(W, roads, quality) {
       if (length < 20) continue;
       const dx = (bx - ax) / length, dz = (bz - az) / length;
       for (let along = 10; along < length - 10; along += quality.low ? 67 : 47) {
-        const distance = STREET_WIDTHS[road.cls] / 2 + 3.15;
+        const distance = streetWidth(road) / 2 + 3.15;
         for (const side of [1, -1]) {
           const x = ax + dx * along + dz * side * distance, z = az + dz * along - dx * side * distance;
           const key = Math.floor(x / 30) + ':' + Math.floor(z / 30);
@@ -246,7 +246,7 @@ export function streetCrowdLayout(W, roads, quality, stalls) {
   const grid = new SpatialGrid(100), near = new Set(), slots = new Set(), active = new Set();
   const R = rng(4352), cap = quality.low ? 26 : 60;
   for (const road of roads) {
-    const curb = STREET_WIDTHS[road.cls] / 2;
+    const curb = streetWidth(road) / 2;
     for (let i = 1; i < road.pts.length; i++) {
       const [ax, az] = road.pts[i - 1], [bx, bz] = road.pts[i];
       const len = Math.hypot(bx - ax, bz - az);

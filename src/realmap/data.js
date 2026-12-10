@@ -68,7 +68,7 @@ export async function loadOSM(base = BASE, streamStreets = false) {
     if (!bounds || !info) throw new Error('Missing district overview');
     return { manifest, clusters: new Int32Array(clusters), bounds: new Int32Array(bounds), info: JSON.parse(new TextDecoder().decode(info)) };
   };
-  const [road, buildings, streets, poi, bridges, land, landImg, streetMesh, waterways, district, extra, cityRoutes, replacements,cityBridges] = await Promise.all([
+  const [road, buildings, streets, poi, bridges, land, landImg, streetMesh, waterways, district, extra, cityRoutes, replacements,cityBridges, streetWidths] = await Promise.all([
     json('road.json', base), streamStreets ? null : json('buildings.json', base), json('streets.json', base),
     json('poi.json', base), json('bridges.json', base), json('land.json', base), image('land.png', base),
     streamStreets ? null : packed('streetmesh.bin.gz', base), json('waterways.json', base).catch(() => null),
@@ -76,6 +76,7 @@ export async function loadOSM(base = BASE, streamStreets = false) {
     unified ? json('city/routes.json',base) : null,
     unified ? json('city/street-replacements.json',base) : {},
     unified ? json('city/bridges.json',base) : null,
+    unified ? json('city/street-widths.json',base).catch(() => null) : null,
   ]);
   if(cityBridges){
     const local=new Set(cityBridges.stationIds);
@@ -83,7 +84,7 @@ export async function loadOSM(base = BASE, streamStreets = false) {
   }
   return { road, cityRoutes, buildings: buildings?.b || [], mapBuildings: () => json('buildings.json', base).then(v => v.b),
     streets: Object.assign(streets.s,replacements).concat(extra), poi, bridges: bridges.bridges, jpRail: bridges.jpRail, land: { ...land, img: landImg },
-    streetMesh, district, chunkBase, waterways: waterways?.w || [] };
+    streetMesh, district, chunkBase, waterways: waterways?.w || [], streetWidths: streetWidths?.widths || null };
 
 }
 
