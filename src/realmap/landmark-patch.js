@@ -165,3 +165,20 @@ export function patchOverview(bounds, maidan, courtModel = false) {
     if (maidanContains(maidan, cx, cz) || LANDMARK_CLEAR.some(c => Math.hypot(cx - c.x, cz - c.z) < c.r) || inGolgharPark(cx, cz)) bounds[i + 4] = 0;
   }
 }
+
+// Microsoft's machine-detected footprints (tagged 2 / 3) that lie wholly on mapped park or pitch land are
+// tents, stages and shade structures, not houses: Gandhi Maidan had two flats standing on its lawn.
+// Mapped OSM buildings in parks (museums, temples, pavilions) are kept.
+export function dropParkDetections(list, land) {
+  if (!land) return 0;
+  const open = (x, z) => { const c = land.classAt(x, z); return c === 4 || c === 5; };
+  let n = 0;
+  for (let i = list.length - 1; i >= 0; i--) {
+    const b = list[i];
+    if (!(b.tagged >= 2) || !b.pts?.length) continue;
+    let cx = 0, cz = 0;
+    for (const [x, z] of b.pts) { cx += x / b.pts.length; cz += z / b.pts.length; }
+    if (open(cx, cz) && b.pts.every(([x, z]) => open(x, z))) { list.splice(i, 1); n++; }
+  }
+  return n;
+}

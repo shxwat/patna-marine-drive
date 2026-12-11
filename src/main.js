@@ -1295,7 +1295,7 @@ function drawFrame(dt = t - presentedTime, alpha = 1) {
 const carName = (t) => ({ hatch: 'Hatchback', sedan: 'Sedan', suv: 'SUV', auto: 'Auto-rickshaw', bus: 'Bus', truck: 'Truck', bike: 'Motorbike' }[t]);
 
 // React to sustained missed frames. A single streamed model cannot change the resolution.
-let sampleStart = 0, sampleCount = 0, lateFrames = 0, healthyWindows = 0, lastChange = 0;
+let sampleStart = 0, sampleCount = 0, lateFrames = 0, jitterFrames = 0, healthyWindows = 0, lastChange = 0;
 quality.budget = 0;
 const tick = 1/60;
 let accumulator = 0;
@@ -1350,11 +1350,16 @@ function playFrame(now) {
     if (!sampleStart) sampleStart = now;
     sampleCount++;
     if (raw > Math.max(1/60, halfRate ? refresh * 2 : refresh) + .001) lateFrames++;
+    // on a 90-240 Hz display a frame that misses the native refresh lands a whole vsync later: a game that
+    // mostly fits 60 Hz but not 120 alternates 8 and 17 ms and judders while it reads as 'fast enough'
+    if (!halfRate && refresh < 1 / 80 && raw > refresh * 1.5) jitterFrames++;
     // Ultra reacts on shorter windows. The same pressure signal spaces out
     // reflection updates and reduces distant work while streaming.
     const windowMs = quality.ultra ? 1000 : 2000;
     if (now - sampleStart >= windowMs && sampleCount >= 12) {
       const missed = lateFrames / sampleCount;
+      // uneven pacing on a fast display: drive it at half its rate, evenly, before touching resolution
+      if (!halfRate && refresh < 1 / 80 && jitterFrames / sampleCount > .2) { halfRate = true; frameIndex = 0; lastChange = now; }
       healthyWindows = missed < .035 ? healthyWindows + 1 : 0;
       const cap = pixelLimit();
       const floor = quality.ultra && post ? Math.min(cap, scenePixelRatio(ULTRA_FLOOR)) : Math.min(cap, quality.low ? .8 : 1);
@@ -1372,7 +1377,7 @@ function playFrame(now) {
       if (Math.abs(next - renderScale) > (quality.ultra ? .02 : .035)) {
         renderScale = next; applyRenderScale(false); lastChange = now;
       }
-      sampleStart = now; sampleCount = lateFrames = 0;
+      sampleStart = now; sampleCount = lateFrames = jitterFrames = 0;
     }
   }
   if (!document.hidden) drawFrame(dt, advanceSimulation(dt));
@@ -1532,7 +1537,7 @@ if (Q.has('capture') || Q.has('debug')) {
   window.__press = (c) => once.add(c);
   window.__game = { scene, get car() { return car; }, get mode() { return mode; }, traffic, walker, world, weather, camS, camera, renderer, crowd, life, police, get hp() { return hp; }, set hp(v) { hp = v; }, interactions, get jack() { return interactions.active; }, get parked() { return parked; }, fullmap,
     // rx-light: headless camera checks (move the camera, refresh the shadow box, render with post)
-    city, ENV, sun, post, sound,
+    city, ENV, sun, post, sound, get pacing() { return { halfRate, refresh, renderScale }; },
     setSceneryFocus(point) {
       if (!Q.has('capture')) return;
       captureFocus = point ? { ...point, vx: 0, vz: 0, speed: 0 } : null;

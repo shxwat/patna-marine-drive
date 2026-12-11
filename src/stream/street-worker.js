@@ -7,7 +7,7 @@ import { GROUND, Land } from '../realmap/data.js';
 
 import * as THREE from '../../lib/three.module.min.js';
 import { extrude } from '../realmap/building-surface.js';
-import { maidanOutline, patchLandmarks } from '../realmap/landmark-patch.js';
+import { maidanOutline, patchLandmarks, dropParkDetections } from '../realmap/landmark-patch.js';
 
 async function unpack(url, signal) {
   const res = await fetch(url, { signal });
@@ -50,6 +50,7 @@ self.onmessage = async ({ data }) => {
       if (contact) indexStreetContacts(contact,data.size);
     }
     patchLandmarks(buildings, maidan, courtModel);   // real landmark heights over the survey's estimates
+    dropParkDetections(buildings, land);   // machine-detected 'buildings' standing on park lawns
     const color = new THREE.Color();
     for (const b of buildings) {
       if (b.visualReplacement) continue;

@@ -12,7 +12,7 @@ import { rng, merge, box, paint, cyl } from '../core/geo.js';
 import { splatMaterial, soilWeights } from '../render/ground-pbr.js';   // [rx-ground]
 import { shrubGeometry, foliageMaterial } from './trees.js';   // [rx-ground]
 import { addGolghar } from '../world/patna-props.js';
-import { maidanOutline, patchLandmarks, GOLGHAR_PARK } from './landmark-patch.js';
+import { maidanOutline, patchLandmarks, dropParkDetections, GOLGHAR_PARK } from './landmark-patch.js';
 import { signTexture } from '../core/tex.js';
 import { grillTexture } from '../world/city-atlas.js';
 import { EMB, GROUND, PARAPET } from './data.js';
@@ -54,7 +54,8 @@ export function prepareCity({ allB, index, citySide, streets, land, cws, courtMo
     if (r && Math.abs(r.u) < PARAPET + 2 * EMB) b.noDetail = true;
   }
   patchLandmarks(allB, maidanOutline(land), courtModel);   // real heights / finishes for the named landmarks, the Gandhi statue's ground cleared
-  return { mohallaInfill: nInfill };
+  const parkDetections = dropParkDetections(allB, land);   // machine-detected 'buildings' standing on park lawns
+  return { mohallaInfill: nInfill, parkDetections };
 }
 
 // Infill where the footprint data is sparse inside a mohalla: only on the city land class, only where
