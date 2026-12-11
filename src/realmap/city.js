@@ -45,7 +45,7 @@ export function decodeStreets(list, junctionStreets, widths) {
   return list.filter(([, , flat]) => !junctionStreets?.has(streetKey(flat)))
     .map(([cls, br, flat, name]) => {
       const s = { cls, br, pts: ring(flat), name }, w = widths && cls <= 2 && !br && widths[streetWidthKey(s.pts)];
-      if (w) { s.w = w[0]; s.wsrc = w[1]; }
+      if (w) { s.w = w[0]; s.wsrc = w[1]; if (w[2]) s.ow = w[2]; }   // ow: one way along (1) or against (-1) pts
       return s;
     });
 }

@@ -1,6 +1,6 @@
 // Use the mapped carriageways and bridge decks as traffic paths in the real-map world.
 import { rng } from '../core/geo.js';
-import { localStreetTraffic } from './bailey-road.js';
+import { localStreetTraffic, trimCovered } from './bailey-road.js';
 
 export function adoptTraffic(traffic, world) {
   const R = rng(4242);
@@ -31,7 +31,9 @@ export function adoptTraffic(traffic, world) {
     v.active = false; v.plan = null; v.lat = 0; v.sig = 0; v.change = 1;
     v.s = R() * traffic.paths[v.lane].len;
   }
-  const local = [...(world.baileyRoad?.routes ?? []), ...(world.cityStreetActivity?.routes ?? [])];
+  const { lanes: local, trimmed } = trimCovered([...(world.baileyRoad?.routes ?? []), ...(world.cityStreetActivity?.routes ?? [])],
+    traffic.paths.concat((world.baileyRoad?.routes ?? []), (world.cityStreetActivity?.routes ?? []).filter(lane => !lane.general)));
+  traffic.stats.trimmedLocal = trimmed;
   const firstLocal = traffic.paths.length;
   traffic.paths.push(...local);
   traffic.byLane = traffic.paths.map(() => []);

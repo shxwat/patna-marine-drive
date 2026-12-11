@@ -109,41 +109,105 @@ export function cityStreetActivity(world) {
       if (street.br || street.cls > 2 || street.pts.length < 2 || !pattern.test(street.name || '')) continue;
       const [first, last] = [street.pts[0], street.pts.at(-1)];
       if (pointKey(first) === pointKey(last)) continue;
-      pieces.push({
-        ends: [first, last],
-        points: street.pts.map(([x, z]) => [x, z, world.terrainAt(x, z) + 0.045]),
-      });
+      const points = street.pts.map(([x, z]) => [x, z, world.terrainAt(x, z) + 0.045]);
+      // a one-way carriageway drawn against its traffic is driven the mapped way
+      pieces.push(street.ow === -1 ? { ends: [last, first], points: points.reverse() } : { ends: [first, last], points });
       footways.push(street);
     }
     // Packed streets retain source way order. Follow that order and stay left of the centreline.
     appendRuns(routes, pieces, name, speed, [1.55]);
   }
-  // Every other main street (trunk, primary, secondary) carries borrowed local traffic too, both ways (the bake has
-  // no oneway tags; Patna's main streets are two-way), on the left half of its real carriageway. Without these the
-  // city off the named corridors had no moving traffic at all.
+  // Every other main street (trunk, primary, secondary) carries borrowed local traffic too, on its real carriageway:
+  // a two-way street both ways on the left half, the one-way carriageway of a divided road (OSM oneway, s.ow) its
+  // mapped way only, in two lanes when it is wide enough. Without these the city off the named corridors had no
+  // moving traffic at all. Stretches that other routes already drive are cut out later (trimCovered).
   const named = new Set(footways), groups = new Map();
   for (const street of world.streets) {
     if (street.br || street.cls > 2 || street.pts.length < 2 || named.has(street)) continue;
     if (Bailey.test(street.name || '')) continue;
     const [first, last] = [street.pts[0], street.pts.at(-1)];
     if (pointKey(first) === pointKey(last)) continue;
-    const key = street.cls + '|' + (street.name || '');
-    if (!groups.has(key)) groups.set(key, { cls: street.cls, name: street.name || '', width: [], fwd: [], back: [] });
+    const key = street.cls + '|' + (street.name || '') + '|' + (street.ow ? 'one' : 'two');
+    if (!groups.has(key)) groups.set(key, { cls: street.cls, name: street.name || '', one: !!street.ow, width: [], fwd: [], back: [] });
     const g = groups.get(key), points = street.pts.map(([x, z]) => [x, z, world.terrainAt(x, z) + 0.045]);
+    const fwd = { ends: [first, last], points }, back = { ends: [last, first], points: points.slice().reverse() };
     g.width.push(streetWidth(street));
-    g.fwd.push({ ends: [first, last], points });
-    g.back.push({ ends: [last, first], points: points.slice().reverse() });
+    if (street.ow === 1) g.fwd.push(fwd);
+    else if (street.ow === -1) g.fwd.push(back);
+    else { g.fwd.push(fwd); g.back.push(back); }
   }
   for (const g of groups.values()) {
-    const width = g.width.reduce((a, b) => a + b, 0) / g.width.length;
-    const offset = Math.min(2.6, Math.max(1.2, width / 4)), speed = [8.5, 7.2, 6.2][g.cls];
+    const width = g.width.reduce((a, b) => a + b, 0) / g.width.length, speed = [8.5, 7.2, 6.2][g.cls];
     const label = g.name || ['City arterial', 'City street', 'City street'][g.cls];
-    appendRuns(routes, g.fwd, label, speed, [offset]);
-    appendRuns(routes, g.back, label, speed, [offset]);
+    const half = Math.min(2.1, width / 4);
+    const offsets = g.one ? (width >= 6.5 ? [half, -half] : [0]) : [Math.min(2.6, Math.max(1.2, width / 4))];
+    const before = routes.length;
+    appendRuns(routes, g.fwd, label, speed, offsets);
+    if (g.back.length) appendRuns(routes, g.back, label, speed, offsets);
+    for (let i = before; i < routes.length; i++) routes[i].general = true;
   }
   return { routes, footways };
 }
 const Bailey = /^Bailey Road/i;
+
+// A general city-street lane laid over a road another route already drives (the Bailey Road joins, the station
+// drive routes on Atal Path, a corridor) would put two streams of cars in one lane. Keep only the stretches of
+// each general lane that run clear of every other route: none in the same direction within 4.5 m, none at all
+// within 2 m. Pieces shorter than a lane needs are dropped.
+export function trimCovered(lanes, others) {
+  const C = 8, cells = new Map(), key = (x, z) => Math.floor(x / C) * 100003 + Math.floor(z / C);
+  const groups = new Map(), group = (lane) => {   // lanes of one carriageway (side by side) never cover each other
+    if (!lane.parallel) return -1;
+    if (!groups.has(lane.parallel)) groups.set(lane.parallel, groups.size);
+    return groups.get(lane.parallel);
+  };
+  const add = (lane) => {
+    const g = group(lane);
+    for (let i = 0; i < lane.n; i += 4) {
+      const k = key(lane.x[i], lane.z[i]); let a = cells.get(k); if (!a) cells.set(k, a = []);
+      a.push(lane.x[i], lane.z[i], lane.y ? lane.y[i] : 0, lane.yaw[i], g);
+    }
+  };
+  for (const lane of others) add(lane);
+  const covered = (x, z, y, yaw, g) => {
+    const cx = Math.floor(x / C), cz = Math.floor(z / C);
+    for (let dx = -1; dx <= 1; dx++) for (let dz = -1; dz <= 1; dz++) {
+      const a = cells.get((cx + dx) * 100003 + cz + dz); if (!a) continue;
+      for (let i = 0; i < a.length; i += 5) {
+        if ((g >= 0 && a[i + 4] === g) || Math.abs(a[i + 2] - y) > 2) continue;
+        const d2 = (a[i] - x) ** 2 + (a[i + 1] - z) ** 2;
+        const c = Math.cos(a[i + 3] - yaw);   // crossing streets (junctions) never cover
+        if ((d2 < 2 * 2 && Math.abs(c) > .8) || (d2 < 4.5 * 4.5 && c > .8)) return true;
+      }
+    }
+    return false;
+  };
+  const out = [];
+  let dropped = 0;
+  for (const lane of lanes) {
+    if (!lane.general) { out.push(lane); continue; }
+    const free = [], g = group(lane);
+    for (let i = 0; i < lane.n; i += 4) free.push(!covered(lane.x[i], lane.z[i], lane.y[i], lane.yaw[i], g));
+    if (free.every(Boolean)) { out.push(lane); add(lane); continue; }
+    dropped++;
+    // the stretches clear of other routes, ending where they meet one
+    for (let a = 0; a < free.length;) {
+      if (!free[a]) { a++; continue; }
+      let b = a; while (b + 1 < free.length && free[b + 1]) b++;
+      const i0 = a * 4, i1 = (b === free.length - 1 ? lane.n - 1 : b * 4);
+      if ((i1 - i0) * lane.spacing >= 65) {
+        const pts = [];
+        for (let i = i0; i <= i1; i += 4) pts.push([lane.x[i], lane.z[i], lane.y[i]]);
+        if ((i1 - i0) % 4) pts.push([lane.x[i1], lane.z[i1], lane.y[i1]]);
+        const piece = new OpenLane(pts, lane.name, false);
+        Object.assign(piece, { localSpeed: lane.localSpeed, parallel: lane.parallel, curbLane: lane.curbLane, general: true });
+        out.push(piece); add(piece);
+      }
+      a = b + 1;
+    }
+  }
+  return { lanes: out, trimmed: dropped };
+}
 
 const MIX = ['bike', 'auto', 'bike', 'hatch', 'auto', 'bike', 'sedan', 'bike', 'hatch'];
 const COMPACT = /^(Swift|Baleno|Alto|Creta|Brezza)$/;
@@ -211,10 +275,13 @@ export function localStreetTraffic(traffic, W, routes, firstLane) {
         // Seed the first view as a platoon. Once underway, new vehicles feed in behind it.
         win.filling = win.count === 0;
         while (win.count < win.target && borrowed.size < cap) {
-          const available = v => !borrowed.has(v) && !v.wreck && !v.jacked && v.rank <= traffic.densFor(v) &&
-            (!v.active || !traffic.inView(v));
+          // Take cars that are not being simulated first; a running one only from well away from the player, so
+          // the corridor the player drives along (the Ganga Path beside a side street) keeps its own traffic.
+          const free = v => !borrowed.has(v) && !v.wreck && !v.jacked && v.rank <= traffic.densFor(v);
+          const idle = v => free(v) && !v.active;
+          const spare = v => free(v) && !traffic.inView(v) && Math.hypot(v.x - focus.x, v.z - focus.z) > 300;
           const type = MIX[mix++ % MIX.length];
-          const v = eligible.find(v => v.type === type && available(v)) || eligible.find(available);
+          const v = eligible.find(v => v.type === type && idle(v)) || eligible.find(idle) || eligible.find(spare);
           if (!v) break;
           const home = { lane: v.lane, offset: v.latOff, base: v.latBase };
           borrowed.set(v, home);
@@ -295,10 +362,12 @@ export function streetCrowdLayout(W, roads, quality, stalls) {
   }
   // A slot offset from one street's kerb can land on the asphalt of another (a parallel service road, a junction
   // mouth, a road whose drawn width differs): the drawn street surface says which it is (footpath or carriageway).
-  const onCarriageway = (x, z) => { const lift = W.streetTiles?.liftAt?.(x, z); return lift != null && lift < .1; };
+  // Until a streamed tile is published its surface is unknown, so no slot opens there yet.
+  const onCarriageway = (x, z) => { const lift = (W.streetLiftAt || W.streetTiles?.liftAt)?.(x, z); return lift != null && lift < .1; };
+  const known = (x, z) => !W.streetTiles?.readyAt || W.streetTiles.readyAt(x, z);
   const clear = (x, z) => {
     const y = W.terrainAt(x, z);
-    return !onCarriageway(x, z) && !W.trafficSurfaceAt(x, z, y, .25) && !W.containsBuilding?.(x, z, .55) && !W.bounds(x, z, .45, true, x, y);
+    return known(x, z) && !onCarriageway(x, z) && !W.trafficSurfaceAt(x, z, y, .25) && !W.containsBuilding?.(x, z, .55) && !W.bounds(x, z, .45, true, x, y);
   };
   let next = 0;
   const layout = {
@@ -307,7 +376,8 @@ export function streetCrowdLayout(W, roads, quality, stalls) {
       next = t + .45;
       const distance = ({ x, z }) => Math.hypot(x - focus.x, z - focus.z);
       const count = active.size;
-      for (const slot of active) if (distance(slot) > 205) active.delete(slot);
+      // a slot that turns out to be on asphalt once its tile streams in (a teleport, a fast drive) closes too
+      for (const slot of active) if (distance(slot) > 205 || (!slot.vendor && onCarriageway(slot.x, slot.z))) active.delete(slot);
       if (active.size !== count) {
         const keep = p => p.districtLayout !== layout || active.has(p.sidewalk);
         crowd.people = crowd.people.filter(keep);

@@ -191,7 +191,7 @@ export async function buildRealWorld(scene, quality = {}, opts = {}) {
     patchOverview(bounds, maidan, !!courtModel);
     patchOverview(osm.district.clusters, maidan, !!courtModel);
     W.overview = new DistrictOverview(bounds);
-    stats.osmBuildings = bounds.length / 6;
+    stats.osmBuildings = bounds.length / 6;   // boxes
   } else {
     const osmB0 = decodeBuildings(osm.buildings).filter((b, k) => osm.buildings[k][2] < 2 || land.classAt(b.pts[0][0], b.pts[0][1]) !== 1);
     const osmB1 = osmB0.filter(landSide), osmB = osmB1.filter((b) => index.about(b.pts[0][0], b.pts[0][1]) < band.buildings);
@@ -227,6 +227,8 @@ export async function buildRealWorld(scene, quality = {}, opts = {}) {
       streetLift = W.streetTiles.liftAt;
     }
   }
+  // the drawn street surface in either mode: null off the asphalt, the carriageway or footpath lift on it
+  W.streetLiftAt = (x, z) => streetLift(x, z);
   const sClsGrid = new SpatialGrid(40);
   for (const s of streets) for (let i = 0; i + 1 < s.pts.length; i++) { const [ax, az] = s.pts[i], [bx, bz] = s.pts[i + 1]; sClsGrid.addBox(Math.min(ax, bx), Math.min(az, bz), Math.max(ax, bx), Math.max(az, bz), [ax, az, bx, bz, s.cls]); }
   const sClsSet = new Set();

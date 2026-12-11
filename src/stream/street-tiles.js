@@ -63,6 +63,11 @@ export class StreetTiles {
     if (tile.proxy) tile.proxy.visible = !tile.published && !tile.coarseOnly && tile.distance < 3500;
     if (tile.coarse) tile.coarse.visible = !tile.published && tile.coarseOnly && tile.distance < 5500;
   }
+  // Whether the drawn street surface (liftAt) is known here: outside every tile, or its tile is published.
+  readyAt(x, z) {
+    const tile = this.byKey.get(Math.floor(x/this.size) + ':' + Math.floor(z/this.size));
+    return !tile || !!tile.published;
+  }
   coreReady(camera, actor) {
     return [camera,actor].every(p => {
       const tile = this.byKey.get(Math.floor(p.x/this.size) + ':' + Math.floor(p.z/this.size));

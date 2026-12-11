@@ -517,9 +517,25 @@ export class Traffic {
       const pi = P[i], pj = P[j];
       // Parallel marked lanes already use normal following and geometry checks.
       if ((pi.mainline && pj.mainline) || (pi.parallel && pi.parallel === pj.parallel)) continue;
-      const hj = hashes[j], near = new Int32Array(pi.n).fill(-1);
+      const hi = hashes[i], hj = hashes[j];
+      // Only samples of i with a sample of j in a neighbouring cell can be near it. Walk whichever path covers
+      // fewer cells to find them (the 20 km river lanes against a 100 m street would otherwise cost every sample).
+      let candidates = null;
+      if (hj.size < hi.size) {
+        const found = [];
+        for (const key of hj.keys()) {
+          const cx = Math.floor(key / 100003 + .5), cz = key - cx * 100003;
+          for (let dx = -1; dx <= 1; dx++) for (let dz = -1; dz <= 1; dz++) {
+            const arr = hi.get((cx + dx) * 100003 + cz + dz); if (arr) for (const k of arr) found.push(k);
+          }
+        }
+        if (!found.length) continue;
+        candidates = found;
+      }
+      const near = new Int32Array(pi.n).fill(-1);
       let any = false;
-      for (let k = 0; k < pi.n; k++) {
+      for (let c = 0, count = candidates ? candidates.length : pi.n; c < count; c++) {
+        const k = candidates ? candidates[c] : c;
         const x = pi.x[k], z = pi.z[k], y = yAt(pi, k), cx = Math.floor(x / CS), cz = Math.floor(z / CS);
         let best = -1, bd = ZONE_D * ZONE_D;
         for (let dx = -1; dx <= 1; dx++) for (let dz = -1; dz <= 1; dz++) {
