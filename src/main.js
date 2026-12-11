@@ -1416,11 +1416,19 @@ function begin(event) {
 }
 startEl.addEventListener('click', event => { if (event.target.closest('.go, .place.here')) begin(event); });
 if ((unified || Q.has('autostart')) && !Q.has('capture')) {
-  const unlock = () => {
+  // Audio may start after any user gesture. The Play click or Enter on the title screen already counts, so
+  // sound starts with the drive; otherwise the first click or key press starts it (keyboard-only players too).
+  let unlocked = false;
+  const unlock = (event) => {
+    if (unlocked || (event && !event.isTrusted)) return;
+    unlocked = true;
+    removeEventListener('pointerdown', unlock); removeEventListener('keydown', unlock);
     if (settings.sound && !sound.on) sound.toggle();
     else sound.wake();
   };
-  addEventListener('pointerdown', unlock, { once: true });
+  addEventListener('pointerdown', unlock);
+  addEventListener('keydown', unlock);
+  if (navigator.userActivation?.hasBeenActive) unlock();
 }
 
 applySettings(settings);
