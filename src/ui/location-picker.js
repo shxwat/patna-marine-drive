@@ -6,6 +6,9 @@ export function createLocationPicker({ current, query, remember, onSpawn }) {
   const list = document.getElementById('places');
   // the loading screen names the place being built
   const where = document.getElementById('loadPlace');
+  // the separate-locations menu (?legacyLocations, the compact map) lists places instead of one Play button
+  start?.querySelectorAll('.play, .press').forEach(node => node.remove());
+  list?.removeAttribute('hidden'); document.getElementById('locationLabel')?.removeAttribute('hidden');
   if (where) where.textContent = current === COMPACT ? 'Compact drive · Marine Drive' : `${current.name} · ${current.subtitle}`;
   if (!start || !list) return { cards: [] };
 
@@ -65,4 +68,29 @@ export function createLocationPicker({ current, query, remember, onSpawn }) {
     }
   }, true);
   return { cards };
+}
+
+// The connected city has one starting point, so its title screen is a single Play button (Enter or Space start
+// it too). The world keeps loading behind it; pressing Play shows whatever loading is left.
+export function createTitleScreen({ onPlay }) {
+  const start = document.getElementById('start'), menu = start?.querySelector('.menu');
+  if (!menu) { onPlay(); return; }
+  menu.querySelector('h2')?.remove();
+  document.getElementById('places')?.remove();
+  let play = menu.querySelector('.play'), hint = menu.querySelector('.press');
+  if (!play) { play = document.createElement('button'); play.type = 'button'; play.className = 'play'; play.textContent = 'Play'; menu.prepend(play); }
+  if (!hint) { hint = document.createElement('div'); hint.className = 'press'; play.after(hint); }
+  hint.textContent = matchMedia('(pointer: coarse)').matches ? 'Tap to start' : 'Press Enter to start';
+  let started = false;
+  const key = (e) => { if (e.code === 'Enter' || e.code === 'NumpadEnter' || e.code === 'Space') go(e); };
+  function go(e) {
+    e?.preventDefault(); e?.stopImmediatePropagation();
+    if (started) return;
+    started = true; play.disabled = true;
+    removeEventListener('keydown', key, true);
+    onPlay();
+  }
+  play.addEventListener('click', go);
+  addEventListener('keydown', key, true);
+  play.focus({ preventScroll: true });
 }

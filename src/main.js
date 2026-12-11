@@ -40,7 +40,7 @@ import { createCityLife } from './env/city-life.js';
 import { remember, blendIn, blendOut } from './core/interp.js';
 import { chooseLocation, loadLocation, COMPACT } from './locations/index.js';
 import { buildPlayerHome } from './gameplay/player-home.js';
-import { createLocationPicker } from './ui/location-picker.js';
+import { createLocationPicker, createTitleScreen } from './ui/location-picker.js';
 import { createLoadingBar, startupFailed } from './ui/loading.js';
 import { sunTransmittance } from './env/sunlight.js';
 import { ChunkManager } from './stream/chunks.js';
@@ -52,7 +52,8 @@ const Q = new URLSearchParams(location.search);
 // else Marine Drive (the compact 3 km world on iPhone/iPad). ?map=compact still opens the compact world.
 const unified = isUnifiedCity(Q);
 const selected = chooseLocation(Q, settings.location, !unified && isIOS);
-let spawnId = selected.id;
+// The connected city starts in one place: Marine Drive, unless the URL names another (?loc=, for testing).
+let spawnId = unified ? chooseLocation(Q, null).id : selected.id;
 const LOC = unified ? chooseLocation(new URLSearchParams('loc=marine-drive')) : selected;
 const REAL = LOC !== COMPACT;
 const rememberSpawn = id => { settings.location = id; saveSettings(); };
@@ -63,10 +64,10 @@ if (unified && !Q.has('capture') && !Q.has('autostart')) {
   const loading = document.getElementById('loading');
   loading.dataset.choosing = "true";
   spawnChoice = new Promise(resolve => {
-    createLocationPicker({current:selected,query:Q,remember:rememberSpawn,onSpawn:resolve});
+    createTitleScreen({onPlay: () => resolve(spawnId)});
   }).then(id => {
     delete loading.dataset.choosing;
-    document.getElementById('loadPlace').textContent = id === 'patna-junction' ? 'Patna Junction' : 'Marine Drive';
+    document.getElementById('loadPlace').textContent = id === 'patna-junction' ? 'Patna Junction' : 'JP Ganga Path · Patna';
     bootMark('chosen');
     return id;
   });
