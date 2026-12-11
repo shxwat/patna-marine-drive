@@ -34,7 +34,7 @@ import { createInspector } from './gameplay/inspection.js';
 import { Sound } from './audio/index.js';
 import { createFullMap } from './ui/fullmap.js';
 import { createSourceOverlay } from './ui/source-overlay.js';
-import { loadAll, loadHi, A, VARIANTS, seatedPerson, bikeRider, wearHelmet } from './core/assets.js';
+import { loadAll, loadHi, A, VARIANTS, seatedPerson, bikeRider, wearHelmet, streamPedestrians } from './core/assets.js';
 import { FORTUNER_CABIN } from './vehicles/car-interior.js';
 import { createCityLife } from './env/city-life.js';
 import { remember, blendIn, blendOut } from './core/interp.js';
@@ -56,14 +56,20 @@ let spawnId = selected.id;
 const LOC = unified ? chooseLocation(new URLSearchParams('loc=marine-drive')) : selected;
 const REAL = LOC !== COMPACT;
 const rememberSpawn = id => { settings.location = id; saveSettings(); };
+// Both starting points share one city, so the whole world loads while the title menu is up; only the spawn
+// waits for the choice. A player who reads the menu for a while finds the city ready when they pick.
+let spawnChoice = Promise.resolve(spawnId);
 if (unified && !Q.has('capture') && !Q.has('autostart')) {
   const loading = document.getElementById('loading');
   loading.dataset.choosing = "true";
-  spawnId = await new Promise(resolve => {
+  spawnChoice = new Promise(resolve => {
     createLocationPicker({current:selected,query:Q,remember:rememberSpawn,onSpawn:resolve});
+  }).then(id => {
+    delete loading.dataset.choosing;
+    document.getElementById('loadPlace').textContent = id === 'patna-junction' ? 'Patna Junction' : 'Marine Drive';
+    bootMark('chosen');
+    return id;
   });
-  delete loading.dataset.choosing;
-  document.getElementById('loadPlace').textContent = spawnId === 'patna-junction' ? 'Patna Junction' : 'Marine Drive';
 } else createLocationPicker({current:selected,query:Q,remember:rememberSpawn});
 installAtmosphericDepth();
 const canvas = document.getElementById('c');
@@ -433,6 +439,7 @@ world.playerHome = buildPlayerHome(scene, world, LOC.id);
 const shortcut = Q.get('start') === 'drive' || Q.has('at') || Q.has('s') || Q.has('z') || Q.get('cam') === 'drone';
 const startHome = !shortcut && (LOC.id !== 'marine-drive' || Q.get('start') === 'home') ? world.playerHome : null;
 let spawnPose = REAL ? world.spawn(Q) : null;
+spawnId = await spawnChoice;   // the title menu choice (resolved at once with ?autostart or ?loc)
 if (unified && spawnId === 'patna-junction') {
   await world.prepareStationSpawn().catch(startupFailed);
   const {cityTransform} = await import('./locations/patna-junction/geo.js');
@@ -1384,10 +1391,19 @@ new ResizeObserver(() => {
   renderer.setSize(width, height, false);
   camera.aspect = width / height; camera.updateProjectionMatrix();
 }).observe(document.body);
+// The title art and the loading screen dissolve into the running game instead of cutting to it.
+function fadeAway(element, ms = 850) {
+  if (!element || element.dataset.leaving) return;
+  element.dataset.leaving = 'true';
+  element.style.pointerEvents = 'none';
+  element.style.transition = `opacity ${ms}ms cubic-bezier(.4,0,.2,1)`;
+  requestAnimationFrame(() => { element.style.opacity = '0'; });
+  setTimeout(() => element.remove(), ms + 50);
+}
 function begin(event) {
   if (started && startEl.classList.contains('hidden')) return;
   started = true; startEl.classList.add('hidden');
-  document.getElementById('openingArt')?.remove();
+  fadeAway(document.getElementById('openingArt'));
   touch.show(true);
   document.getElementById('hud').classList.remove('hidden');
   // this runs inside the click or key press that starts the drive, which is when a browser lets audio begin
@@ -1418,8 +1434,9 @@ async function prewarm() {
   // the crowd's avatar templates (pooled clones share their materials) stand in front of the camera for
   // this one pass, so their skinned colour and shadow programs exist before the first person spawns
   const guests = new THREE.Group();
-  const homes = A.people.map((p) => p.root.position.clone());
-  A.people.forEach((p, i) => { p.root.position.set((i - A.people.length / 2) * 1.2, -1.5, -6); guests.add(p.root); });
+  const rigs = A.templates || A.people;   // the legacy rigs, the pedestrian cast and district rigs
+  const homes = rigs.map((p) => p.root.position.clone());
+  rigs.forEach((p, i) => { p.root.position.set((i % 12 - 6) * 1.1, -1.5, -6 - Math.floor(i / 12) * 1.4); guests.add(p.root); });
   camera.add(guests); scene.add(camera);
   // streamed tiles: one per material is enough for its programs; the rest upload ahead of the camera
   const keepHidden = streaming ? chunks.representatives(camera.position) : null;
@@ -1453,7 +1470,7 @@ async function prewarm() {
     renderer.setRenderTarget(previous);
     for (const o of shown) o.visible = false;
     for (const o of unculled) o.frustumCulled = true;
-    A.people.forEach((p, i) => { guests.remove(p.root); p.root.position.copy(homes[i]); });
+    rigs.forEach((p, i) => { guests.remove(p.root); p.root.position.copy(homes[i]); });
     camera.remove(guests); scene.remove(camera);
   }
 }
@@ -1473,6 +1490,18 @@ if (world.streetTiles) {
     if (elapsed > 90000) startupFailed(new Error('Spawn street tiles could not be loaded'), 'load');
     await new Promise(resolve => setTimeout(resolve, 12));
   } while (true);
+}
+// The pedestrian cast downloads alongside the boot load. It joins the crowd under the loading screen, so its
+// shaders compile in the warm-up below. On a slow link the drive starts after a short wait and the cast joins
+// later, dressing only people not drawn up close.
+{
+  const castReady = streamPedestrians().then((added) => {
+    if (added) for (const p of crowd.people) if (!p.av) crowd.dress(p);
+    bootMark('cast');
+    return added;
+  }).catch((error) => { console.warn('[pedestrians]', error); return 0; });
+  loadProgress(.965, 'Bringing the streets to life');
+  await Promise.race([castReady, new Promise(resolve => setTimeout(resolve, 8000))]);
 }
 if (Q.get('warm') === '1' || (!isIOS && Q.get('warm') !== '0')) {
   loadProgress(.97, 'Preparing the city');
@@ -1520,4 +1549,6 @@ if (!Q.has('capture')) {
 loadProgress(1, 'Ready');
 bootMark('ready');
 if (unified || Q.has('autostart') || Q.has('capture')) begin();
-document.getElementById('loading')?.remove();
+if (Q.has('capture')) document.getElementById('loading')?.remove();
+else fadeAway(document.getElementById('loading'), 1000);
+

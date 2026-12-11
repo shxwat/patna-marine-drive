@@ -185,3 +185,7 @@ Sabhyata Dwar, Biscomaun Bhawan, Gyan Bhawan, Bapu Sabhagar, Shri Krishna Memori
   - "Sabhyata dwar...jpg" (Prince Akhtar)
   - "View of Patna city from the top of Golghar.jpg" (Nandanupadhyay)
 - What each model takes from a source and what is approximated is listed per landmark in `LANDMARK_MODELS` (`src/realmap/landmark-patch.js`). The source inspector (key I) shows it in game. No exterior photograph of Bapu Sabhagar was found on Commons, so that model is an approximation from its footprint.
+
+## Title and loading screen art (`assets/ui/loading/`)
+
+`ganga-path-golden.webp`, `ganga-path-dusk.webp`, `sabhyata-dwar.webp` and `riverfront-air.webp` are in-game renders of this simulator at ultra quality with the HUD hidden. They are original work of this project. `assets/intro/riverfront.jpg` predates this section and has no recorded source. Confirm its licence before release. `slides.json` lists the images and the loading tips.

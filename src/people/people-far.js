@@ -51,6 +51,7 @@ export class FarCrowd {
   constructor(scene, templates, capacity) {
     this.capacity = capacity;
     this.scene = scene;
+    this.templates = templates;   // live: the cast and district rigs can be added after boot
     this.sets = templates.map((tpl) => ({ tpl, count: 0 }));
     this.queue = [];
     this.transform = new THREE.Object3D();
@@ -154,7 +155,9 @@ export class FarCrowd {
   begin() { for (const set of this.sets) set.count = 0; }
 
   add(person, dt) {
-    const id = person.visualTpl ?? person.tpl, set = this.sets[id];
+    const id = person.visualTpl ?? person.tpl;
+    while (this.sets.length < this.templates.length) this.sets.push({ tpl: this.templates[this.sets.length], count: 0 });
+    const set = this.sets[id];
     if (!set?.ready) { this.prepare(id); return false; }
     if (set.count >= this.capacity) return false;
     const speed = person.animSpeed || 0;

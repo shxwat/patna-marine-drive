@@ -1,0 +1,21 @@
+{
+  "_note": "Loading and title screen art, shown in this order. Replace or add images (16:9, about 1920x1080, WebP or JPEG under 300 KB) and list them here. 'place' and 'time' label each image in the corner caption.",
+  "interval": 8,
+  "slides": [
+    { "src": "assets/intro/riverfront.jpg", "place": "JP Ganga Path", "time": "Night" },
+    { "src": "assets/ui/loading/ganga-path-golden.webp", "place": "JP Ganga Path", "time": "Golden hour" },
+    { "src": "assets/ui/loading/sabhyata-dwar.webp", "place": "Sabhyata Dwar", "time": "Gandhi Maidan" },
+    { "src": "assets/ui/loading/ganga-path-dusk.webp", "place": "JP Ganga Path", "time": "Dusk" },
+    { "src": "assets/ui/loading/riverfront-air.webp", "place": "The Ganga riverfront", "time": "Evening" }
+  ],
+  "tips": [
+    "Press F beside any car to get in. Press it again to step out.",
+    "Press M for the full city map, and Tab for every control.",
+    "Press T to move between day, sunset and night. Press Y to change the weather.",
+    "Press O to see where each building comes from: OpenStreetMap, satellite footprints or estimates.",
+    "JP Ganga Path runs along the south bank of the Ganga, from Digha in the west towards Didarganj in the east.",
+    "Patna Junction and Marine Drive are part of one connected city. Drive or walk between them without a loading screen.",
+    "Hold Shift to sprint on foot, and press C to change the camera.",
+    "Press H for the horn. Pedestrians nearby will turn to look."
+  ]
+}

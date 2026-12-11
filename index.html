@@ -124,7 +124,7 @@ canvas#c{position:fixed;inset:0;width:100%;height:100%;display:block;touch-actio
 #loading button{margin-top:10px;padding:9px 18px;border:1px solid #87979b;background:#172228;color:#f4f8f7;font:inherit;cursor:pointer}
 #loading button:focus-visible{outline:2px solid #f4f8f7;outline-offset:3px}
 
-#openingArt{position:fixed;inset:0;z-index:19;background:#101b21 url("assets/intro/riverfront.jpg") center/cover no-repeat;pointer-events:none}
+#openingArt{position:fixed;inset:0;z-index:19;background:#0a1014;pointer-events:none;overflow:hidden}
 #loadPercent{float:right;font-variant-numeric:tabular-nums;color:#fff}
 #loading .bar{height:4px;margin:24px 0 10px}
 #start,#loading{background:linear-gradient(90deg,rgba(6,13,17,.94),rgba(6,13,17,.76) 32%,rgba(6,13,17,.06) 80%),linear-gradient(0deg,rgba(6,13,17,.76),transparent 46%)}
@@ -157,6 +157,53 @@ canvas#c{position:fixed;inset:0;width:100%;height:100%;display:block;touch-actio
 #loading .place{margin-top:18px}
 .keys{display:grid;grid-template-columns:repeat(auto-fill,minmax(170px,1fr));gap:6px 18px;margin-top:26px;max-width:900px;font-size:12.5px;color:#aab3bf}
 .keys b{display:inline-block;min-width:22px;padding:2px 6px;margin-right:8px;border:1px solid #4a5564;border-radius:4px;color:#fff;font:700 11px var(--body);text-align:center}
+
+/* ---------- title and loading screens: full-bleed key art, slow camera drift, white type ---------- */
+#start,#loading{--acc:#8fe3d6;--ink:#f5f2ea}
+#openingArt .slide{position:absolute;inset:-4%;background:center/cover no-repeat;opacity:0;transition:opacity 1.6s ease;will-change:opacity,transform}
+#openingArt .slide.on{opacity:1}
+#openingArt .slide.drift-a{animation:artDriftA 11s ease-out both}
+#openingArt .slide.drift-b{animation:artDriftB 11s ease-out both}
+@keyframes artDriftA{from{transform:scale(1.02) translate3d(-1%,.6%,0)}to{transform:scale(1.09) translate3d(1.2%,-.8%,0)}}
+@keyframes artDriftB{from{transform:scale(1.09) translate3d(1%,-.5%,0)}to{transform:scale(1.02) translate3d(-1%,.7%,0)}}
+#openingArt .shade{position:absolute;inset:0;background:radial-gradient(120% 90% at 62% 42%,transparent 40%,rgba(3,6,9,.55) 100%),linear-gradient(0deg,rgba(3,6,9,.82),rgba(3,6,9,0) 42%),linear-gradient(180deg,rgba(3,6,9,.55),rgba(3,6,9,0) 16%)}
+#openingArt .grain{position:absolute;inset:-50%;opacity:.07;mix-blend-mode:overlay;background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.9' numOctaves='2' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");animation:artGrain .9s steps(4) infinite}
+@keyframes artGrain{0%{transform:translate(0,0)}25%{transform:translate(-3%,2%)}50%{transform:translate(2%,-3%)}75%{transform:translate(-2%,-1%)}100%{transform:translate(0,0)}}
+#openingArt .caption{position:absolute;right:calc(var(--safe-right) + 4.5%);top:calc(var(--safe-top) + 6%);text-align:right;color:var(--ink,#f5f2ea);opacity:0;transition:opacity .9s ease;text-shadow:0 1px 12px rgba(0,0,0,.6)}
+#openingArt .caption.on{opacity:1}
+#openingArt .caption b{display:block;font:800 13px/1.3 var(--body);letter-spacing:.32em;text-transform:uppercase}
+#openingArt .caption span{display:block;margin-top:4px;font:500 12px/1.3 var(--body);letter-spacing:.18em;text-transform:uppercase;color:#cfd6d4}
+#openingArt .caption:before{content:"";display:block;width:34px;height:1px;margin:0 0 10px auto;background:#8fe3d6}
+#openingArt .dots{position:absolute;right:calc(var(--safe-right) + 4.5%);top:calc(var(--safe-top) + 6% + 60px);display:flex;gap:6px}
+#openingArt .dots i{width:16px;height:2px;background:rgba(255,255,255,.28);transition:background .6s,width .6s}
+#openingArt .dots i.on{width:28px;background:#f5f2ea}
+#start,#loading{background:linear-gradient(90deg,rgba(3,6,9,.78),rgba(3,6,9,.42) 34%,rgba(3,6,9,0) 66%)}
+#loading .mark,#start h1{color:var(--ink);text-shadow:0 2px 30px rgba(0,0,0,.45)}
+#loading .mark span,#start h1 span{font:600 .3em/1 var(--body);letter-spacing:.62em;margin-top:.55em;color:var(--ink);opacity:.86}
+#loading{place-items:end start}
+#loading .load{width:min(560px,86%)}
+#loading .place{margin-top:22px;color:#dfe6e4;letter-spacing:.26em;font-size:11.5px}
+#loading .place:empty{display:none}
+#loadTip{display:block;min-height:3.1em;margin-top:22px;max-width:520px;font:500 14.5px/1.55 var(--body);color:#e8ebe7;transition:opacity .5s ease;text-shadow:0 1px 10px rgba(0,0,0,.5)}
+#loadTip:before{content:"TIP";display:inline-block;margin-right:12px;padding:2px 7px;border:1px solid rgba(143,227,214,.6);border-radius:2px;color:var(--acc);font:800 10px/1.5 var(--body);letter-spacing:.22em;vertical-align:2px}
+#loadTip.fade{opacity:0}
+#loading .bar{position:relative;height:2px;margin:26px 0 12px;background:rgba(255,255,255,.16);overflow:hidden;border-radius:2px}
+#loading .bar i{background:linear-gradient(90deg,#d9f6f0,#fff);box-shadow:0 0 12px rgba(190,245,236,.75)}
+#loading .bar:after{content:"";position:absolute;inset:0;width:30%;background:linear-gradient(90deg,transparent,rgba(255,255,255,.55),transparent);animation:barSheen 2.2s ease-in-out infinite}
+@keyframes barSheen{from{transform:translateX(-110%)}to{transform:translateX(360%)}}
+#loadStage{font:600 10.5px var(--body);letter-spacing:.26em;color:#b9c4c2}
+#loadPercent{font:700 12px var(--body);letter-spacing:.08em;color:var(--ink)}
+#loading .devNotice,#start .devNotice{color:#b9c2c0;font-size:12px}
+#loading:after{content:"";position:fixed;right:calc(var(--safe-right) + 4.5%);bottom:calc(var(--safe-bottom) + 5%);width:26px;height:26px;border-radius:50%;border:2px solid rgba(255,255,255,.18);border-top-color:#f5f2ea;animation:loadSpin 1s linear infinite}
+#loading[data-failed]:after{display:none}
+@keyframes loadSpin{to{transform:rotate(360deg)}}
+#start h2{color:#dfe6e4;letter-spacing:.26em;font-size:11.5px}
+#places button.place{background:rgba(10,18,22,.46);border:1px solid rgba(255,255,255,.22);border-radius:4px;backdrop-filter:blur(10px) saturate(1.2);-webkit-backdrop-filter:blur(10px) saturate(1.2)}
+#places button.here{background:rgba(143,227,214,.12);border-color:rgba(143,227,214,.75);box-shadow:inset 3px 0 var(--acc)}
+#places .place:hover,#places .place:focus-visible{background:rgba(255,255,255,.14);outline:2px solid #f5f2ea;outline-offset:1px}
+#start .go{background:var(--ink);color:#0b1114}
+@media (prefers-reduced-motion:reduce){#openingArt .slide.drift-a,#openingArt .slide.drift-b,#openingArt .grain,#loading .bar:after{animation:none}#openingArt .slide{transition:opacity .4s}}
+@media (max-height:520px){#loadTip{display:none}#openingArt .caption,#openingArt .dots{display:none}}
 
 #pause{position:fixed;inset:0;z-index:40;display:grid;place-items:center;background:rgba(4,7,11,.62);backdrop-filter:blur(7px);-webkit-backdrop-filter:blur(7px);padding:16px}
 #pause .sheet{width:min(820px,100%);max-height:100%;overflow:auto;background:rgba(9,13,19,.94);border:1px solid #263040;padding:26px 28px 24px;box-shadow:0 24px 80px rgba(0,0,0,.6)}
@@ -296,10 +343,15 @@ body.touch #hpBar{left:calc(14px + env(safe-area-inset-left));top:calc(138px + e
 </head>
 <body>
 <canvas id="c"></canvas>
-<div id="openingArt" aria-hidden="true"></div>
+<div id="openingArt" aria-hidden="true">
+  <div class="slide on drift-a" style="background-image:url(assets/intro/riverfront.jpg)"></div><div class="slide"></div>
+  <div class="shade"></div><div class="grain"></div>
+  <div class="caption on"><b>JP Ganga Path</b><span>Night</span></div><div class="dots"></div>
+</div>
 <div id="loading"><div class="load">
   <div class="mark">PATNA <span>SIMULATION</span></div>
   <div class="place" id="loadPlace"></div>
+  <div id="loadTip"></div>
   <div class="bar"><i id="loadFill"></i></div>
   <output id="loadPercent">0%</output><div id="loadStage" role="status">Opening the game</div>
   <div class="devNotice">We’re still working on Patna Simulation. You can play while we make improvements.</div>
@@ -336,6 +388,66 @@ body.touch #hpBar{left:calc(14px + env(safe-area-inset-left));top:calc(138px + e
   </div>
 </div>
 <noscript><div style="position:fixed;inset:0;z-index:70;display:grid;place-items:center;background:#05070b;color:#cfd6df;font:15px system-ui;padding:24px;text-align:center">Patna Simulation needs JavaScript and WebGL 2 to run.</div></noscript>
+<script>
+// Title and loading art: assets/ui/loading/slides.json lists the images (crossfaded with a slow camera drift)
+// and the loading tips. Each image downloads only when it is next, so the slideshow never competes with the
+// game's own downloads, and everything stops once the drive starts (main.js removes #openingArt).
+(function () {
+  var art = document.getElementById('openingArt');
+  if (!art) return;
+  var layers = art.querySelectorAll('.slide'), caption = art.querySelector('.caption'), dots = art.querySelector('.dots');
+  var tip = document.getElementById('loadTip');
+  var still = matchMedia('(prefers-reduced-motion: reduce)').matches;
+  var slides = [], tips = [], at = 0, front = 0, drift = 0, timer = 0, tipAt = 0;
+  function label(s) {
+    caption.classList.remove('on');
+    setTimeout(function () {
+      caption.firstChild.textContent = s.place || '';
+      caption.lastChild.textContent = s.time || '';
+      caption.classList.add('on');
+    }, 450);
+    for (var i = 0; i < dots.children.length; i++) dots.children[i].classList.toggle('on', i === at);
+  }
+  function show(next) {
+    if (!art.isConnected) return stop();
+    var s = slides[next], img = new Image();
+    img.onload = function () {
+      if (!art.isConnected) return;
+      var back = layers[1 - front];
+      back.style.backgroundImage = 'url("' + s.src + '")';
+      back.classList.remove('drift-a', 'drift-b');
+      void back.offsetWidth;   // restart the drift
+      if (!still) back.classList.add((drift = 1 - drift) ? 'drift-b' : 'drift-a');
+      back.classList.add('on'); layers[front].classList.remove('on');
+      front = 1 - front; at = next; label(s);
+    };
+    img.src = s.src;
+  }
+  function nextTip() {
+    if (!tip || !tips.length) return;
+    tip.classList.add('fade');
+    setTimeout(function () { tip.textContent = tips[tipAt++ % tips.length]; tip.classList.remove('fade'); }, 500);
+  }
+  function stop() { clearInterval(timer); }
+  fetch('assets/ui/loading/slides.json').then(function (r) { return r.ok ? r.json() : null; }).then(function (d) {
+    if (!d || !art.isConnected) return;
+    slides = (d.slides || []).filter(function (s) { return s && s.src; });
+    tips = (d.tips || []).slice();
+    for (var i = tips.length - 1; i > 0; i--) { var j = Math.floor(Math.random() * (i + 1)), t = tips[i]; tips[i] = tips[j]; tips[j] = t; }
+    if (tip && tips.length) tip.textContent = tips[tipAt++];
+    dots.innerHTML = slides.length > 1 ? slides.map(function () { return '<i></i>'; }).join('') : '';
+    if (!slides.length) return;
+    // the first image is already in the page; adopt its caption, or switch if the list starts elsewhere
+    if (layers[0].style.backgroundImage.indexOf(slides[0].src) >= 0) label(slides[0]); else show(0);
+    var every = Math.max(4, +d.interval || 8) * 1000;
+    timer = setInterval(function () {
+      if (!art.isConnected) return stop();
+      if (slides.length > 1) show((at + 1) % slides.length);
+      nextTip();
+    }, every);
+  }).catch(function () {});
+})();
+</script>
 <script type="module" src="./src/main.js"></script>
 </body>
 </html>

@@ -421,15 +421,34 @@ async function loadMotion(url = ROOT + 'assets/anims/crowd-motion.bin.gz') {
   return manifest;
 }
 
+let castDownload = null, castPromise = null;
+// Adds the default pedestrian cast once its download finishes. Resolves with the number of rigs added (0 when
+// the cast is unavailable or already part of the boot load).
+export function streamPedestrians() {
+  if (castPromise) return castPromise;
+  if (!castDownload || !A.templates) return (castPromise = Promise.resolve(0));
+  return (castPromise = castDownload.then((list) => {
+    if (!list.length) return 0;
+    A.castBase = A.templates.length;   // after any district rigs registered meanwhile
+    A.templates.push(...list);
+    A.pedestrians = list;
+    return list.length;
+  }));
+}
+
 async function loadPeople() {
   const npcMode = new URLSearchParams(location.search).get('npc');
   const scans = npcMode === 'scans' ? loadScanReview(ROOT, loader, loadMotion) : [];
   const adults = npcMode === 'adults' ? loadPedestrianCast(ROOT, loader, loadMotion, { adults: true }) : [];
-  const cast = npcMode === 'legacy' ? [] :
-    loadPedestrianCast(ROOT, loader, loadMotion).catch(error => {
-      console.warn('[pedestrians] using the bundled base cast', error.message);
-      return [];
-    });
+  const fetchCast = () => loadPedestrianCast(ROOT, loader, loadMotion).catch(error => {
+    console.warn('[pedestrians] using the bundled base cast', error.message);
+    return [];
+  });
+  // The default cast (about 17 MB) downloads alongside the boot load without holding it up; streamPedestrians()
+  // adds it once it arrives. The review modes keep it in the boot load, ahead of their own casts.
+  const later = !npcMode;
+  const cast = npcMode === 'legacy' || later ? [] : fetchCast();
+  castDownload = later ? fetchCast() : null;
   const [motion, list, tex, pedestrians, scanReview, adultReview] = await Promise.all([
     loadMotion().catch(() => loadMotion()).catch(() => ({})),
     Promise.all([...AVATARS, HERO.name].map(name => {

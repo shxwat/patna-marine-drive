@@ -184,7 +184,7 @@ export class Crowd {
     this.clamp?.(p); p.tpl = p.tpl ?? ((R() * A.people.length) | 0); p.ph = R(); p.s = p.s || rr(0.94, 1.04); p.y = p.y ?? (this.layout ? this.layout.standY(p) : world.heightAt(p.x, p.z)); p.look = p.look ?? p.yaw; p.act = p.act || 'idle'; p.gait = WOMEN.includes(p.tpl) || R() < 0.45 ? 'walk' : R() < 0.7 ? 'walk2' : 'walkF'; p.gait0 = undefined; p.head = 0;
     // nobody idles in lockstep: two idle loops, each person at their own tempo
     p.idle = R() < 0.4 ? 'idle2' : 'idle'; p.tempo = rr(0.86, 1.14);
-    if (A.pedestrians?.length && p.tpl < A.castBase) selectAppearance(p, A.pedestrians, A.castBase, this.hashOf(p, 29));
+    this.dress(p);
   }
 
   buildRender(scene, quality, capacity) {
@@ -935,6 +935,10 @@ export class Crowd {
     let max = 0.05; for (const k in m) max = Math.max(max, m[k]);
     for (const k in m) m[k] /= max;
     return m;
+  }
+  // A cast appearance for a person on one of the legacy rigs (district rigs such as the coolie keep their own).
+  dress(p) {
+    if (A.pedestrians?.length && p.visualTpl == null && p.tpl < A.people.length) selectAppearance(p, A.pedestrians, A.castBase, this.hashOf(p, 29));
   }
   hashOf(p, salt = 0) { p.seed ??= (p.x * 12.9898 + p.z * 78.233) % 1000; const v = Math.sin(p.seed + salt * 17.13) * 43758.5453; return v - Math.floor(v); }
   areaKey(p) {
