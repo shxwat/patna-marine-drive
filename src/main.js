@@ -1312,6 +1312,8 @@ function advanceSimulation(dt) {
 // The display's own frame interval, from the median of recent frames snapped to a common refresh rate.
 const recentFrames = new Float32Array(90), sortedFrames = new Float32Array(90);
 let recentCount = 0, refresh = 1 / 60, halfRate = false, frameIndex = 0, starved = 0;
+// half rate remembers the display it was chosen for and is retried at full rate now and then (backing off)
+let halfNative = 1 / 60, halfSince = 0, halfProbe = 30000;
 function measureRefresh(raw) {
   recentFrames[recentCount++ % 90] = raw;
   if (recentCount < 30 || recentCount % 30) return;
@@ -1359,7 +1361,12 @@ function playFrame(now) {
     if (now - sampleStart >= windowMs && sampleCount >= 12) {
       const missed = lateFrames / sampleCount;
       // uneven pacing on a fast display: drive it at half its rate, evenly, before touching resolution
-      if (!halfRate && refresh < 1 / 80 && jitterFrames / sampleCount > .2) { halfRate = true; frameIndex = 0; lastChange = now; }
+      if (!halfRate && refresh < 1 / 80 && jitterFrames / sampleCount > .2) { halfRate = true; halfNative = refresh; halfSince = now; frameIndex = 0; lastChange = now; }
+      // the display slowed down (a 60 Hz monitor, low power mode), or a while has passed: try full rate again
+      else if (halfRate && (refresh > halfNative * 1.4 || now - halfSince > halfProbe)) {
+        halfProbe = refresh > halfNative * 1.4 ? 30000 : Math.min(240000, halfProbe * 2);
+        halfRate = false; frameIndex = 0; starved = 0; lastChange = now;   // a trial window never costs resolution
+      }
       healthyWindows = missed < .035 ? healthyWindows + 1 : 0;
       const cap = pixelLimit();
       const floor = quality.ultra && post ? Math.min(cap, scenePixelRatio(ULTRA_FLOOR)) : Math.min(cap, quality.low ? .8 : 1);
@@ -1368,7 +1375,7 @@ function playFrame(now) {
         quality.budget = Math.min(2, quality.budget + 1);
         next = Math.max(floor, renderScale * (quality.ultra ? .9 : .88));
         // already at the floor and still late on a fast display: settle for every second refresh instead
-        if (Math.abs(next - renderScale) <= .035 && !halfRate && refresh <= 1 / 120 && ++starved >= 2) { halfRate = true; starved = 0; next = Math.min(cap, renderScale + .25); quality.budget = Math.max(0, quality.budget - 1); }
+        if (Math.abs(next - renderScale) <= .035 && !halfRate && refresh <= 1 / 120 && ++starved >= 2) { halfRate = true; halfNative = refresh; halfSince = now; starved = 0; next = Math.min(cap, renderScale + .25); quality.budget = Math.max(0, quality.budget - 1); }
       } else if (healthyWindows >= (quality.ultra ? 3 : 4) && now - lastChange > (quality.ultra ? 4000 : 8000)) {
         quality.budget = Math.max(0, quality.budget - 1);
         next = Math.min(cap, renderScale + (quality.ultra ? .06 : .125));
@@ -1421,15 +1428,13 @@ function begin(event) {
 }
 startEl.addEventListener('click', event => { if (event.target.closest('.go, .place.here')) begin(event); });
 if ((unified || Q.has('autostart')) && !Q.has('capture')) {
-  // Audio may start after any user gesture. The Play click or Enter on the title screen already counts, so
-  // sound starts with the drive; otherwise the first click or key press starts it (keyboard-only players too).
-  let unlocked = false;
+  // Audio may start after any user gesture. The Play click or Enter on the title screen already counts in
+  // browsers with sticky activation, so sound starts with the drive. WebKit only resumes a context inside a
+  // gesture, so every click or key press (keyboard-only players too) tries again until the context runs.
   const unlock = (event) => {
-    if (unlocked || (event && !event.isTrusted)) return;
-    unlocked = true;
-    removeEventListener('pointerdown', unlock); removeEventListener('keydown', unlock);
-    if (settings.sound && !sound.on) sound.toggle();
-    else sound.wake();
+    if ((event && !event.isTrusted) || !settings.sound) return;   // sound off by choice: N turns it on
+    if (!sound.on) sound.toggle(); else sound.wake();
+    if (sound.ctx?.state === 'running') { removeEventListener('pointerdown', unlock); removeEventListener('keydown', unlock); }
   };
   addEventListener('pointerdown', unlock);
   addEventListener('keydown', unlock);

@@ -327,6 +327,14 @@ export class Sound {
   crash(impact, point) { if (impact >= 2) this.play('crash', point, Math.min(1, impact * .126)); }
 
   horn(vehicle) {
+    // the first key press can be H itself: the context it just woke is still starting, so honk once it runs
+    if (this.on && !this.paused && this.ctx?.state === 'suspended' && !this.hornWaiting) {
+      this.hornWaiting = true;
+      const asked = performance.now();   // a honk that only gets its sound much later is dropped instead
+      this.ctx.resume().then(() => { this.hornWaiting = false; if (this.ctx.state === 'running' && performance.now() - asked < 800) this.horn(vehicle); }, () => { this.hornWaiting = false; });
+      setTimeout(() => { this.hornWaiting = false; }, 800);
+      return;
+    }
     if (!this.on || this.paused || this.ctx?.state !== 'running' || this.shots.size >= 24) return;
     const name = HORN_FILES[vehicle.type];
     const take = (this.stats.events.horn || 0) % 2;
