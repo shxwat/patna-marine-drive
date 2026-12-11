@@ -299,11 +299,15 @@ export function streetCrowdLayout(W, roads, quality, stalls) {
           clear(x + dx * a - dz * .25, z + dz * a + dx * .25))) continue;
         active.add(slot);
         const y = W.walkAt(x, z, W.terrainAt(x, z));
-        crowd.people.push({
+        const person = {
           districtLayout: layout, sidewalk: slot, x, z, y, yaw: R() < .5 ? yaw : yaw + Math.PI,
           zone: slot.vendor ? 'keeper' : 'pass', ar: 'sidewalk', mode: 'stand', spd: 0, v: 1 + R() * .42, timer: R() * 4,
           hp: 3, path: [], keep: R() * .73, tpl: (R() * 7) | 0,
-        });
+        };
+        // The crowd's own defaults (scale, phase, gait, idle tempo, cast appearance). Without them the walk
+        // step multiplies undefined values and every street walker's heading and speed become NaN.
+        crowd.initPerson(person);
+        crowd.people.push(person);
         crowd.envFresh = true;
       }
     },

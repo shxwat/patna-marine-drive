@@ -138,7 +138,11 @@ export class Avatar {
       const invRest = this.bones.Head.getWorldQuaternion(new THREE.Quaternion()).invert();
       this.headForward = new THREE.Vector3(0, 0, 1).applyQuaternion(invRest);
     }
-    if (tpl.scan || tpl.adults) this.keyedPose = Object.values(this.bones).map(bone => [bone, bone.quaternion.clone()]);
+    // three.js only rewrites a bone when its clip value changes, so the IK edits of one frame survive into the
+    // next on any track that holds still (the cast's idle legs are constant). The pose the mixer last keyed is
+    // restored before every update. The scan and adult rigs also use it to relax their fitted sole offsets.
+    if (tpl.scan || tpl.adults || tpl.pedestrian) this.clipPose = Object.values(this.bones).map(bone => [bone, bone.quaternion.clone()]);
+    if (tpl.scan || tpl.adults) this.keyedPose = this.clipPose;
     this.feet = ['Left', 'Right'].map((side) => ({
       thigh: this.bones[side + 'UpLeg'], shin: this.bones[side + 'Leg'], ankle: this.bones[side + 'Foot'],
       toe: this.bones[side + 'ToeBase'],
@@ -346,7 +350,7 @@ export class Avatar {
     a.time = Math.min(t, c.duration * 0.97);
     if (this.hipSet) { this.bones.Hips.position.copy(this.hipFrom); this.hipSet = false; }
     this.mixer.update(0);
-    if (this.keyedPose) for (const [bone, pose] of this.keyedPose) pose.copy(bone.quaternion);
+    if (this.clipPose) for (const [bone, pose] of this.clipPose) pose.copy(bone.quaternion);
     this.pt = 0; this.fw = 0;
     for (const f of this.feet) { f.weight = 0; f.planted = false; f.ok = false; }
   }
@@ -444,6 +448,10 @@ export class Avatar {
       this.hipDrop = 0;
       if (!gait && !motion.standing && !this.feet.some(f => f.planted || f.weight >= 0.03)) return;
     }
+    // Sole points ride the foot and toe bones. Refresh the whole leg chain from this frame's clip pose first:
+    // a toe matrix left over from the last solve reads a lifted foot as the clip's own swing height, and the
+    // solve then lifts it again every frame (a standing walker ended with a knee raised to the chest).
+    (hips || this.root).updateWorldMatrix(true, true);
     const curvePhase = gait ? (phase + gait.offset) % 1 : 0;
     const ry = this.root.position.y, s = this.root.scale.x;
     if (!gait && motion.standing && groundAt && this.sole) this.settleFeet(dt);
@@ -612,7 +620,7 @@ export class Avatar {
     this.gt = (this.gt || 0) + dt; this.tempo = tempo;
     // On compressed clips the mixer skips constant keys. Restore the last keyed
     // pose before solving again to keep IK and head offsets from accumulating.
-    if (this.keyedPose) for (const [bone, pose] of this.keyedPose) bone.quaternion.copy(pose);
+    if (this.clipPose) for (const [bone, pose] of this.clipPose) bone.quaternion.copy(pose);
     if (motion.down && this.tpl.clips[motion.down[0]]) {
       if (this.callPhone) this.callPhone.visible = false;
       this.downPose(motion.down[0], motion.down[1], dt);
@@ -654,7 +662,7 @@ export class Avatar {
     }
     if (this.hipSet) { this.bones.Hips.position.copy(this.hipFrom); this.hipSet = false; }
     this.mixer.update(dt);
-    if (this.keyedPose) for (const [bone, pose] of this.keyedPose) pose.copy(bone.quaternion);
+    if (this.clipPose) for (const [bone, pose] of this.clipPose) pose.copy(bone.quaternion);
     poseFace(this, motion, speed, act);
     if (motion.steady) this.steady(motion.steady * THREE.MathUtils.smoothstep(speed, 0.1, 0.7) * (1 - THREE.MathUtils.smoothstep(speed, 1.9, 2.5)) * (1 - this.fw), dt);
     if (motion.balance) {
