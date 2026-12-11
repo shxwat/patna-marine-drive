@@ -162,6 +162,7 @@ canvas#c{position:fixed;inset:0;width:100%;height:100%;display:block;touch-actio
 #start,#loading{--acc:#8fe3d6;--ink:#f5f2ea}
 #openingArt .slide{position:absolute;inset:-4%;background:center/cover no-repeat;opacity:0;transition:opacity 1.6s ease;will-change:opacity,transform}
 #openingArt .slide.on{opacity:1}
+#openingArt .slide video{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
 #openingArt .slide.drift-a{animation:artDriftA 11s ease-out both}
 #openingArt .slide.drift-b{animation:artDriftB 11s ease-out both}
 @keyframes artDriftA{from{transform:scale(1.02) translate3d(-1%,.6%,0)}to{transform:scale(1.09) translate3d(1.2%,-.8%,0)}}
@@ -408,18 +409,42 @@ body.touch #hpBar{left:calc(14px + env(safe-area-inset-left));top:calc(138px + e
     }, 450);
     for (var i = 0; i < dots.children.length; i++) dots.children[i].classList.toggle('on', i === at);
   }
+  // Images and short muted video loops (.mp4 / .webm) mix freely. A slide swaps in once it can play, and the
+  // layer it replaces stops its video after the crossfade.
   function show(next) {
     if (!art.isConnected) return stop();
-    var s = slides[next], img = new Image();
-    img.onload = function () {
+    var s = slides[next], back = layers[1 - front], old = layers[front];
+    var swap = function () {
       if (!art.isConnected) return;
-      var back = layers[1 - front];
-      back.style.backgroundImage = 'url("' + s.src + '")';
       back.classList.remove('drift-a', 'drift-b');
       void back.offsetWidth;   // restart the drift
-      if (!still) back.classList.add((drift = 1 - drift) ? 'drift-b' : 'drift-a');
-      back.classList.add('on'); layers[front].classList.remove('on');
+      if (!still && !video) back.classList.add((drift = 1 - drift) ? 'drift-b' : 'drift-a');
+      back.classList.add('on'); old.classList.remove('on');
+      setTimeout(function () { var v = old.querySelector('video'); if (v && !old.classList.contains('on')) { v.pause(); v.remove(); } }, 1800);
       front = 1 - front; at = next; label(s);
+    };
+    var video = /\.(mp4|webm|mov)(\?|$)/i.test(s.src);
+    if (video) {
+      var v = document.createElement('video');
+      v.muted = true; v.loop = true; v.playsInline = true; v.autoplay = true; v.preload = 'auto';
+      v.setAttribute('muted', ''); v.setAttribute('playsinline', '');
+      if (s.poster) v.poster = s.poster;
+      v.addEventListener('canplay', function ready() {
+        v.removeEventListener('canplay', ready);
+        back.style.backgroundImage = s.poster ? 'url("' + s.poster + '")' : 'none';
+        var stale = back.querySelector('video'); if (stale) stale.remove();
+        back.appendChild(v); v.play().catch(function () {});
+        swap();
+      });
+      v.addEventListener('error', function () { if (slides.length > 1) setTimeout(function () { show((next + 1) % slides.length); }, 0); });
+      v.src = s.src; v.load();
+      return;
+    }
+    var img = new Image();
+    img.onload = function () {
+      var stale = back.querySelector('video'); if (stale) { stale.pause(); stale.remove(); }
+      back.style.backgroundImage = 'url("' + s.src + '")';
+      swap();
     };
     img.src = s.src;
   }

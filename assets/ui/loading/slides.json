@@ -1,5 +1,5 @@
 {
-  "_note": "Loading and title screen art, shown in this order. Replace or add images (16:9, about 1920x1080, WebP or JPEG under 300 KB) and list them here. 'place' and 'time' label each image in the corner caption.",
+  "_note": "Loading and title screen art, shown in this order. Images: 16:9, about 1920x1080, WebP or JPEG under 300 KB. Video loops: MP4 (H.264) or WebM, 1920x1080, 6-10 s, no audio, under 4 MB, optional 'poster' image shown while it loads. 'place' and 'time' label each slide in the corner caption.",
   "interval": 8,
   "slides": [
     { "src": "assets/intro/riverfront.jpg", "place": "JP Ganga Path", "time": "Night" },
