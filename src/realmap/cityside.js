@@ -18,6 +18,8 @@ import { grillTexture } from '../world/city-atlas.js';
 import { EMB, GROUND, PARAPET } from './data.js';
 import { streetClear } from './network.js';
 import { specFor, centroid, areaOf } from './houses.js';
+import { maidanLandmarks } from './maidan-landmarks.js';
+import { stoneLook } from './road-look.js';
 
 // real landmark campuses: footprints within r take the institutional facade and paint
 const LANDMARKS = [
@@ -328,6 +330,7 @@ export function cityLandmarks(scene, W, { allB, index, land, terrain, courtModel
   golgharPark(scene, W, terrain);
   gandhiMaidan(scene, W, land, terrain);
   gandhiStatue(scene, W, terrain);
+  stats.maidanLandmarks = maidanLandmarks(scene, W, terrain);   // Sabhyata Dwar, Biscomaun, Gyan Bhawan, Bapu Sabhagar, SK Memorial Hall, Kargil Chowk
   if (stupaModel) {
     const { x, z } = STUPA;
     placeLandmark(stupaModel, x, z);
@@ -481,56 +484,149 @@ function gandhiMaidan(scene, W, land, terrain) {
   }
 }
 
-// The Mahatma Gandhi statue at Gandhi Maidan (unveiled 2013, sculptor Ram Sutar): about 72 ft in all, a
-// 40 ft bronze on a 24 ft pedestal over 8 ft of steps. Turned to face across the maidan.
+// The Mahatma Gandhi statue at Gandhi Maidan (unveiled 2013, sculptor Ram Sutar): 72 ft (22 m) in all, a 40 ft
+// bronze on a 24 ft pedestal over 8 ft of steps. Turned to face across the maidan.
+// Verified from the Commons photograph "New Gandhi statue Patna 01" (reference only): Gandhi stands wrapped in a
+// shawl, not walking and with no staff; two children lean on him either side; they stand on a breaking wave over a
+// bronze scroll lettered "मेरा जीवन ही मेरा सन्देश है"; the pedestal is pink sandstone in ashlar courses, its corners
+// chamfered, with a framed bronze relief ("अंग्रेजों भारत छोड़ो : अगस्त क्रांति 1942") under a "बापू" label and over a
+// white marble plaque; flood lights stand at the top corners.
+// Approximated: the figures are the game's own people frozen in an idle pose under a modelled shawl, not the
+// sculpture; the relief is a drawn silhouette frieze; the subjects of the side and rear panels are not verified.
 const STATUE = { x: -137.1, z: 253.5 }, MAIDAN = { x: -300, z: 508 };
+function statueTextures() {
+  const mk = (w, h) => { const c = document.createElement('canvas'); c.width = w; c.height = h; return [c, c.getContext('2d')]; };
+  const deva = '"Kohinoor Devanagari", "Noto Sans Devanagari", serif';
+  const done = (c) => { const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8; return t; };
+  // the bronze relief: a marching crowd under a rising sun, raised in dark bronze with highlights on the upper edges
+  const [rc, r] = mk(1024, 680);
+  r.fillStyle = '#3b2b26'; r.fillRect(0, 0, 1024, 680);
+  r.strokeStyle = '#6f5446'; r.lineWidth = 22; r.strokeRect(11, 11, 1002, 658);
+  r.strokeStyle = '#241915'; r.lineWidth = 6; r.strokeRect(30, 30, 964, 620);
+  const fig = (x, y, s, lean) => {
+    r.save(); r.translate(x, y); r.scale(s, s); r.rotate(lean);
+    r.beginPath(); r.arc(0, -96, 11, 0, Math.PI * 2); r.fill();
+    r.beginPath(); r.moveTo(-13, -82); r.lineTo(13, -82); r.lineTo(17, -30); r.lineTo(9, 0); r.lineTo(3, 0); r.lineTo(0, -34); r.lineTo(-4, 0); r.lineTo(-10, 0); r.lineTo(-16, -30); r.closePath(); r.fill();
+    r.restore();
+  };
+  const sun = r.createRadialGradient(250, 200, 8, 250, 200, 120); sun.addColorStop(0, '#8a6a52'); sun.addColorStop(1, 'rgba(59,43,38,0)');
+  r.fillStyle = sun; r.fillRect(100, 60, 300, 300);
+  r.strokeStyle = '#6a5040'; r.lineWidth = 3;
+  for (let a = 0; a < 24; a++) { const t = a / 24 * Math.PI * 2; r.beginPath(); r.moveTo(250 + Math.cos(t) * 50, 200 + Math.sin(t) * 50); r.lineTo(250 + Math.cos(t) * 140, 200 + Math.sin(t) * 140); r.stroke(); }
+  let seed = 7; const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+  for (const [base, s0, n] of [[430, 0.85, 34], [520, 1.15, 26], [600, 1.5, 14]]) for (let i = 0; i < n; i++) {
+    const x = 70 + (i + rnd() * 0.6) * (900 / n), lean = (rnd() - 0.5) * 0.12, s = s0 * (0.85 + rnd() * 0.3);
+    r.fillStyle = '#5c463a'; fig(x - 2, base - 2, s, lean); r.fillStyle = '#2a1e1a'; fig(x + 2, base + 2, s, lean); r.fillStyle = '#46342c'; fig(x, base, s, lean);
+  }
+  r.fillStyle = '#c9a45c'; r.font = `bold 34px ${deva}`; r.textAlign = 'center';
+  r.fillText('अंग्रेजों भारत छोड़ो : अगस्त क्रांति 1942', 512, 640);
+  // the white marble plaque
+  const [pc, p] = mk(1024, 280);
+  p.fillStyle = '#ece9e2'; p.fillRect(0, 0, 1024, 280); p.strokeStyle = '#bdb6aa'; p.lineWidth = 8; p.strokeRect(4, 4, 1016, 272);
+  p.fillStyle = '#2b2522'; p.font = `30px ${deva}`; p.textAlign = 'center';
+  ['इस पैनल में अंग्रेजों के यहाँ आने, ब्रिटिश साम्राज्य द्वारा भारतीय', 'संसाधनों की लूट, भारतीयों पर उनके द्वारा किये गये दमन और अत्याचार', 'के विरोध में भारतीयों का हिंसक और अहिंसक प्रतिकार दर्शाया गया है।']
+    .forEach((l, i) => p.fillText(l, 512, 80 + i * 72, 960));
+  // the label over the relief, and the scroll's raised gold lettering
+  const [lc, l] = mk(256, 128);
+  l.fillStyle = '#d7ab95'; l.fillRect(0, 0, 256, 128); l.strokeStyle = '#7c5a48'; l.lineWidth = 6; l.strokeRect(6, 6, 244, 116);
+  l.fillStyle = '#2b2522'; l.font = `bold 66px ${deva}`; l.textAlign = 'center'; l.textBaseline = 'middle'; l.fillText('बापू', 128, 68);
+  const [sc, s] = mk(2048, 160);
+  s.clearRect(0, 0, 2048, 160); s.fillStyle = '#d9b25e'; s.font = `bold 104px ${deva}`; s.textAlign = 'center'; s.textBaseline = 'middle';
+  s.fillText('मेरा जीवन ही मेरा सन्देश है', 1024, 86, 1900);
+  return { relief: done(rc), plaque: done(pc), label: done(lc), scroll: done(sc) };
+}
 function gandhiStatue(scene, W, terrain) {
   const { x, z } = STATUE, y = terrain.at(x, z) - 0.05;
   const yaw = Math.atan2(MAIDAN.x - x, MAIDAN.z - z), c = Math.cos(yaw), s = Math.sin(yaw);
+  const PINK = 0xd4a48c, PINK2 = 0xc58f78, PINK3 = 0xdcb29c;
+  // a chamfered square prism (side w, chamfer k) between y0 and y1, local frame, keeps uv for the stone shader
+  const octo = (w, k, y0, y1, col) => {
+    const h = w / 2, sh = new THREE.Shape([[-h + k, -h], [h - k, -h], [h, -h + k], [h, h - k], [h - k, h], [-h + k, h], [-h, h - k], [-h, -h + k]].map(([a, b]) => new THREE.Vector2(a, b)));
+    const g = new THREE.ExtrudeGeometry(sh, { depth: y1 - y0, bevelEnabled: false }); g.rotateX(-Math.PI / 2); g.translate(0, y0, 0);
+    return paint(g, col, {}, true);
+  };
   const stone = [], STEP = 0.6;
-  // four broad steps (2.4 m), a red sandstone base course, the granite pedestal shaft and its cornice
-  for (let k = 0; k < 4; k++) stone.push(paint(box(18 - k * 1.6, STEP, 18 - k * 1.6, x, y + STEP * (k + 0.5), z, yaw), k % 2 ? 0xc9bfae : 0xd3cab9));
-  const p0 = y + 4 * STEP;
-  stone.push(paint(box(9.2, 1.2, 9.2, x, p0 + 0.6, z, yaw), 0xa0553c));
-  stone.push(paint(box(9.6, 0.25, 9.6, x, p0 + 1.32, z, yaw), 0xd8cdb8));
-  const shaft = new THREE.BoxGeometry(6.6, 5.0, 6.6), sp = shaft.attributes.position;
-  for (let i = 0; i < sp.count; i++) if (sp.getY(i) > 0) { sp.setX(i, sp.getX(i) * 0.88); sp.setZ(i, sp.getZ(i) * 0.88); }
-  shaft.computeVertexNormals(); shaft.rotateY(yaw); shaft.translate(x, p0 + 1.45 + 2.5, z);
-  stone.push(paint(shaft, 0x7d746a));
-  stone.push(paint(box(6.6, 0.45, 6.6, x, p0 + 6.2, z, yaw), 0xd8cdb8), paint(box(6.0, 0.7, 6.0, x, p0 + 6.75, z, yaw), 0x6f675e));
-  const top = p0 + 7.1;
-  // four flood lights on the lowest step, aimed up at the figure
+  // four broad steps (2.4 m) in grey granite
+  for (let k = 0; k < 4; k++) stone.push(paint(new THREE.BoxGeometry(18 - k * 1.6, STEP, 18 - k * 1.6).translate(0, STEP * (k + 0.5), 0), k % 2 ? 0xc9bfae : 0xd3cab9, {}, true));
+  const p0 = 4 * STEP, PW = 8.6, CH = 1.15, PH = 7.3;
+  // the pedestal: a projecting base course, the ashlar shaft, a two-step cornice
+  stone.push(octo(PW + 0.7, CH + 0.3, p0, p0 + 0.55, PINK2), octo(PW + 0.35, CH + 0.15, p0 + 0.55, p0 + 0.9, PINK3));
+  stone.push(octo(PW, CH, p0 + 0.9, p0 + PH - 0.75, PINK));
+  stone.push(octo(PW + 0.3, CH + 0.12, p0 + PH - 0.75, p0 + PH - 0.45, PINK3), octo(PW + 0.6, CH + 0.25, p0 + PH - 0.45, p0 + PH, PINK2));
+  // a raised frame round each face's panel group
+  for (let f = 0; f < 4; f++) {
+    const fr = new THREE.BoxGeometry(5.3, 5.2, 0.12); fr.translate(0, p0 + 1.25 + 2.6, PW / 2 + 0.06); fr.rotateY(f * Math.PI / 2);
+    stone.push(paint(fr, PINK3, {}, true));
+  }
+  const top = p0 + PH;
+  // four flood lights on the pedestal's top corners, aimed at the figures
+  const metal = [];
   for (const a of [-1, 1]) for (const b of [-1, 1]) {
-    const lx = x + (a * c + b * s) * 8.2, lz = z + (-a * s + b * c) * 8.2;
-    stone.push(paint(box(.5, .4, .5, lx, y + STEP + .2, lz), 0x2b2b2b));
-    W.lampPos.push([lx, y + STEP + .46, lz, 3.2]);
+    const lx = a * (PW / 2 - 0.9), lz = b * (PW / 2 - 0.9);
+    metal.push(paint(new THREE.CylinderGeometry(0.05, 0.07, 0.6, 8).translate(lx, top + 0.3, lz), 0x2b2b2b));
+    const hd = new THREE.CylinderGeometry(0.26, 0.2, 0.34, 14); hd.rotateX(0.9 * b); hd.rotateZ(-0.9 * a); hd.translate(lx, top + 0.72, lz); metal.push(paint(hd, 0x8a8c8e));
+    W.lampPos.push([x + lx * c + lz * s, y + top + 0.8, z - lx * s + lz * c, 3.2]);
   }
-  const mas = new THREE.Mesh(merge(stone), new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.82 }));
+  const place = (g) => { g.rotateY(yaw); g.translate(x, y, z); return g; };
+  const mas = new THREE.Mesh(place(merge(stone)), stoneLook({ roughness: 0.84 }, { ashlar: 1, grain: 0.45, streaks: 0.7 }));
   mas.castShadow = mas.receiveShadow = true; mas.name = 'Gandhi statue pedestal'; scene.add(mas);
-  // name plaque on the front of the shaft
-  const t = signTexture(['महात्मा गांधी', 'MAHATMA GANDHI'], { w: 512, h: 200, bg: '#3a3229', fg: '#e6c47c', border: '#c9a45c', font: (i) => (i ? 'bold 56px Georgia, serif' : 'bold 62px "Kohinoor Devanagari", "Noto Sans Devanagari", serif') });
-  const pl = new THREE.PlaneGeometry(4.2, 1.64); pl.rotateY(yaw); pl.translate(x + s * 3.08, p0 + 3.6, z + c * 3.08);
-  scene.add(new THREE.Mesh(pl, new THREE.MeshStandardMaterial({ map: t, roughness: 0.5, metalness: 0.2 })));
-  // the bronze: a walking figure with his staff, 12.2 m tall
-  const fig = statueFigure(1, 'walk', 0.32);
-  if (fig) {
-    const k = 12.2 / fig.height, geo = fig.geo; geo.scale(k, k, k);
-    const h = fig.hand.clone().multiplyScalar(k);
-    const staff = cyl(0.11, 0.13, h.y + 1.2, 8, h.x, (h.y + 1.2) / 2, h.z + 0.5); staff.rotateX(-0.04);
-    const parts = [geo, staff.toNonIndexed()];
-    for (const g of parts) { g.deleteAttribute('uv'); if (!g.attributes.normal) g.computeVertexNormals(); }
-    // the real bronze has two children walking with him, one each side
-    for (const side of [-1, 1]) {
-      const kid = statueFigure(7, 'walk', side < 0 ? 0.55 : 0.1);
-      if (!kid) continue;
-      const kk = 7.4 / kid.height, kg = kid.geo; kg.scale(kk, kk, kk); kg.translate(side * 2.35, 0, -0.35);
-      kg.deleteAttribute('uv'); parts.push(kg);
-    }
-    const all = merge(parts); all.rotateY(yaw); all.translate(x, top, z);
-    const bronze = new THREE.MeshStandardMaterial({ color: 0x4e3622, metalness: 0.85, roughness: 0.4 });
-    const m = new THREE.Mesh(all, bronze); m.castShadow = m.receiveShadow = true; m.name = 'Gandhi statue'; scene.add(m);
+  const lm = new THREE.Mesh(place(merge(metal)), new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.4, metalness: 0.7 }));
+  lm.name = 'Gandhi statue lights'; scene.add(lm);
+  // panels: relief and plaque on every face, the label and the caption as photographed on the front
+  const T = statueTextures(), out = PW / 2 + 0.13;
+  const panel = (map, w, h, py, f, rough = 0.45, metalness = 0.6) => {
+    const g = new THREE.PlaneGeometry(w, h); g.translate(0, py, out); g.rotateY(f * Math.PI / 2);
+    const m = new THREE.Mesh(place(g), new THREE.MeshStandardMaterial({ map, roughness: rough, metalness })); m.receiveShadow = true; scene.add(m);
+  };
+  for (let f = 0; f < 4; f++) { panel(T.relief, 4.4, 2.92, p0 + 3.85, f); panel(T.plaque, 4.1, 1.12, p0 + 1.7, f, 0.3, 0); }
+  panel(T.label, 1.1, 0.55, p0 + 5.85, 0, 0.7, 0);
+  // the bronze group: a breaking wave on a rocky base, the scroll wrapped round its front, Gandhi standing in his
+  // shawl, and the two children leaning on him
+  const bronze = new THREE.MeshStandardMaterial({ color: 0x4f3b36, metalness: 0.8, roughness: 0.42 });
+  const parts = [];
+  const WH = 3.4, wave = new THREE.CylinderGeometry(1.7, 3.4, WH, 64, 14), wp = wave.attributes.position;
+  for (let i = 0; i < wp.count; i++) {
+    const vx = wp.getX(i), vy = wp.getY(i) + WH / 2, vz = wp.getZ(i), a = Math.atan2(vz, vx), t = vy / WH;
+    const curl = (1 + 0.22 * Math.sin(t * Math.PI)) * (1 + 0.11 * Math.sin(a * 5 + t * 5) + 0.06 * Math.sin(a * 11 - t * 9) + 0.07 * Math.pow(Math.max(0, Math.sin(a * 3 + t * 7)), 6));
+    wp.setXYZ(i, vx * curl, vy + 0.25 * Math.sin(a * 4 + t * 3) * t, vz * curl * 0.86);
   }
+  wave.computeVertexNormals(); parts.push(wave.toNonIndexed());
+  // the scroll: a band round the base's front, rolled at both ends
+  const SR = 3.75, SA = 2.3, scroll = new THREE.CylinderGeometry(SR, SR, 1.25, 40, 1, true, -SA / 2, SA);
+  scroll.translate(0, 0.55, 0); parts.push(scroll.toNonIndexed());
+  for (const e of [-1, 1]) { const r = new THREE.CylinderGeometry(0.3, 0.3, 1.45, 14); r.translate(Math.sin(e * SA / 2) * SR, 0.55, Math.cos(e * SA / 2) * SR); parts.push(r.toNonIndexed()); }
+  const words = new THREE.CylinderGeometry(SR + 0.03, SR + 0.03, 0.95, 40, 1, true, -SA / 2 + 0.12, SA - 0.24); words.translate(0, top + 0.55, 0);
+  words.rotateY(yaw); words.translate(x, y, z);
+  scene.add(new THREE.Mesh(words, new THREE.MeshStandardMaterial({ map: T.scroll, transparent: true, alphaTest: 0.3, metalness: 0.9, roughness: 0.3, side: THREE.DoubleSide })));
+  const fig = statueFigure(1, 'idle', 0.4), GH = 9.5, gy = 2.7;
+  if (fig) {
+    const k = GH / fig.height, g = fig.geo; g.scale(k, k, k); g.translate(0, gy, -0.3); parts.push(g);
+    // the shawl over the dhoti: a draped column from the shoulders to the ankles, folded, flattened front to back
+    const rows = 34, cols = 48, pos = [], idx = [];
+    for (let j = 0; j <= rows; j++) {
+      const t = j / rows, yy = 0.03 + t * 0.81;   // fraction of his height
+      const rr = 0.082 + 0.05 * t * t - (t > 0.92 ? (t - 0.92) * 1.1 : 0);
+      for (let i = 0; i <= cols; i++) {
+        const a = i / cols * Math.PI * 2, fold = 1 + 0.045 * Math.sin(a * 7 + t * 4 + Math.sin(a * 3) * 2) * (1 - t * 0.7) + 0.02 * Math.sin(a * 15 + t * 9);
+        pos.push(Math.cos(a) * rr * fold * GH, gy + yy * GH, -0.3 + Math.sin(a) * rr * fold * GH * 0.74);
+      }
+    }
+    for (let j = 0; j < rows; j++) for (let i = 0; i < cols; i++) { const q = j * (cols + 1) + i; idx.push(q, q + cols + 1, q + 1, q + 1, q + cols + 1, q + cols + 2); }
+    const sh = new THREE.BufferGeometry(); sh.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); sh.setIndex(idx); sh.computeVertexNormals();
+    parts.push(sh.toNonIndexed());
+    for (const side of [-1, 1]) {
+      const kid = statueFigure(7, 'idle', side < 0 ? 0.9 : 0.2);
+      if (!kid) continue;
+      // smaller and leaning in against him, the near shoulder tucked under his shawl
+      const kk = 6.0 / kid.height, kg = kid.geo; kg.scale(kk * 0.92, kk, kk * 0.92); kg.rotateZ(side * 0.06); kg.rotateY(-side * 0.42); kg.translate(side * 1.75, 2.1, 0.8);
+      parts.push(kg);
+    }
+  }
+  for (const g of parts) { if (g.attributes.uv) g.deleteAttribute('uv'); if (!g.attributes.normal) g.computeVertexNormals(); }
+  const all = merge(parts); all.translate(0, top, 0); all.rotateY(yaw); all.translate(x, y, z);
+  const m = new THREE.Mesh(all, bronze); m.castShadow = m.receiveShadow = true; m.name = 'Gandhi statue'; scene.add(m);
   W.addOBB(x, z, 9.2, 9.2, yaw);
+  W.statueBuilt = true;
 }
 
 // Patliputra Karuna Stupa, Buddha Smriti Park (2010), beside Patna Junction: a 200 ft (61 m) white stupa, the

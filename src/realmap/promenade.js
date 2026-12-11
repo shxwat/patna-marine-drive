@@ -208,12 +208,13 @@ export function buildPromenade(scene, W, quality = {}, opts = {}) {
     for (let d = 0; d < 18; d++) { g.fillStyle = `rgba(70,58,44,${(Math.random() * 0.07).toFixed(3)})`; g.beginPath(); g.arc(Math.random() * w, Math.random() * w, 6 + Math.random() * 26, 0, 7); g.fill(); }
   });
   // [rx-road] granite pavers with dirt in the joints / weathered stone and concrete (src/realmap/road-look.js)
-  const deckMat = paverLook(); void tiles;
+  const deckMat = paverLook({}, { granite: true }); void tiles;
   const stoneMat = concreteLook({ side: THREE.DoubleSide }, { formwork: 0 });
   const railTex = canvasTex(64, 32, (g) => {
     g.clearRect(0, 0, 64, 32);
-    g.fillStyle = '#2b4f97'; g.fillRect(2, 0, 11, 32);
-    g.fillStyle = '#e9e6dc'; g.fillRect(34, 0, 11, 32);
+    // dense pickets, blue and white alternating, as photographed (about 12 cm pitch)
+    g.fillStyle = '#2b4f97'; g.fillRect(3, 0, 24, 32);
+    g.fillStyle = '#e9e6dc'; g.fillRect(35, 0, 24, 32);
   });
   railTex.colorSpace = THREE.SRGBColorSpace;
   const railMat = grimeLook(new THREE.MeshStandardMaterial({ map: railTex, alphaTest: 0.5, side: THREE.DoubleSide, roughness: 0.6, metalness: 0.15 }), { bottom: PY, height: 1.3 });   // [rx-road]
@@ -247,7 +248,7 @@ export function buildPromenade(scene, W, quality = {}, opts = {}) {
       S.quad(P(a, PU1, PY + 0.3), P(b, PU1, PY + 0.3), P(b, PU1, BANK_TOP - 0.05), P(a, PU1, BANK_TOP - 0.05), out, null, cWall);
       // railing panel (slats) + top rail
       const y0 = PY + 0.3, y1 = PY + 1.22;
-      T.get(mx, mz, 'rail').quad(P(a, RAIL_U, y0 + 0.06), P(b, RAIL_U, y0 + 0.06), P(b, RAIL_U, y1), P(a, RAIL_U, y1), inn, [[s / 0.42, 0], [s2 / 0.42, 0], [s2 / 0.42, 1], [s / 0.42, 1]]);
+      T.get(mx, mz, 'rail').quad(P(a, RAIL_U, y0 + 0.06), P(b, RAIL_U, y0 + 0.06), P(b, RAIL_U, y1), P(a, RAIL_U, y1), inn, [[s / 0.24, 0], [s2 / 0.24, 0], [s2 / 0.24, 1], [s / 0.24, 1]]);
       const R2 = T.get(mx, mz, 'post');
       for (const [yy, col] of [[y1, cRed], [y0 + 0.5, cCream]]) {
         R2.quad(P(a, RAIL_U - 0.04, yy + 0.07), P(a, RAIL_U + 0.04, yy + 0.07), P(b, RAIL_U + 0.04, yy + 0.07), P(b, RAIL_U - 0.04, yy + 0.07), UP, null, col);

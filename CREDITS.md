@@ -91,6 +91,7 @@ Map data © [OpenStreetMap contributors](https://www.openstreetmap.org/copyright
 - **Street widths.** Main street carriageway widths (`street-widths.json`, from `tools/osm/street-widths.py`) come from the OSM `lanes` and `width` tags, © OpenStreetMap contributors, ODbL 1.0.
   - Streets without either tag use Indian urban defaults by class, and each entry records which basis it has.
 - **Source audit.** `source-audit.json` holds the OSM main-road ways used by the in-game source-data overlay (key O).
+- **Footprint audit.** `footprint-audit.json.gz` (from `tools/osm/footprint-audit.py`) holds the original Overture source outline of every footprint the bake shifted, trimmed, split or removed, with its dataset and Overture id. Same sources and licences as the footprints above. The overlay (key O) draws them.
 
 ### Patna Junction (`?loc=patna-junction`)
 
@@ -163,3 +164,24 @@ Footprints and placement come from OpenStreetMap ways 129093876 (station main bu
 ## Patna Junction railway
 - Track layout, switches, platforms 1-10, foot overbridges and their stairs at Patna Junction (`assets/locations/patna-junction/rail.json`) are derived from OpenStreetMap data, © OpenStreetMap contributors, available under the Open Database License (ODbL 1.0). Baked by `tools/osm/rail-patna-junction.mjs`.
 - The station's track, platforms, sheds, overbridges, OHE, signals, WAP-7 locomotive and LHB coaches are built in code (`src/locations/patna-junction/rail*.js`); liveries and signs are drawn on canvas at load time.
+
+## Gandhi Maidan landmarks (`src/realmap/maidan-landmarks.js`, the Gandhi statue in `src/realmap/cityside.js`)
+
+Sabhyata Dwar, Biscomaun Bhawan, Gyan Bhawan, Bapu Sabhagar, Shri Krishna Memorial Hall, Kargil Chowk and the Mahatma Gandhi statue are original models built in code. Inscriptions, the statue's relief, plaque and scroll, and the Biscomaun facade are painted on canvas at load time. No photograph is included in the game.
+
+- Footprints and positions come from OpenStreetMap (© OpenStreetMap contributors, ODbL 1.0). Heights come from Google Open Buildings 2.5D Temporal (CC BY 4.0) where available.
+- Stated facts (heights, storeys, dates, materials) come from the English Wikipedia articles on Sabhyata Dwar, Biscomaun Bhawan, Gandhi Maidan and the Gandhi statue (CC BY-SA 4.0).
+- Wikimedia Commons photographs were used only as visual reference (CC BY-SA 3.0 / 4.0):
+  - "Biscoman Bhawan 01.JPG" and "Biscoman Bhawan 02.JPG" (Shivamsetu)
+  - "Biscomaun Bhawan, Patna 2014-02-14 10-36.jpg" (Abhinav paulite)
+  - "Gandhi Maidan, Patna 2016.jpg" (KhojKaBojh)
+  - "Gandhi maidan patna.jpg" (Shubham14318)
+  - "Gyan Bhavan patna bihar.jpg" (Ayushraanjann)
+  - "Gyan Bhawan.jpg" (Shivamsetu)
+  - "Kargil chowk.jpg" (Sauravanuraj)
+  - "New Gandhi statue Patna 01.JPG" (Shivamsetu)
+  - "SK Memorial Hall outside.jpg" (Shivamsetu)
+  - "Sabhyata Dwar,patna.jpg" and "Sabhyata Dwar ,patna.jpg" (Posiedon2M39)
+  - "Sabhyata dwar...jpg" (Prince Akhtar)
+  - "View of Patna city from the top of Golghar.jpg" (Nandanupadhyay)
+- What each model takes from a source and what is approximated is listed per landmark in `LANDMARK_MODELS` (`src/realmap/landmark-patch.js`). The source inspector (key I) shows it in game. No exterior photograph of Bapu Sabhagar was found on Commons, so that model is an approximation from its footprint.

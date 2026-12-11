@@ -299,7 +299,7 @@ export function buildSignMeshes(signs) {
         fit(hi, 480, 38, 'bold', '"Kohinoor Devanagari", "Noto Sans Devanagari", sans-serif'); g.fillText(hi, X + 256, Y + 96);
       } else { fit(name, 480, 64); g.fillText(name, X + 256, Y + 66); }
       // geometry: quad facing (nx, nz)
-      const ux = -s.nz, uz = s.nx;   // left-to-right when facing the sign
+      const ux = s.nz, uz = -s.nx;   // left-to-right for a viewer facing the sign (looking along -n)
       const hw = s.w / 2, y0 = s.y, y1 = s.y + s.h;
       const i0 = pos.length / 3;
       pos.push(s.x - ux * hw, y0, s.z - uz * hw, s.x + ux * hw, y0, s.z + uz * hw, s.x + ux * hw, y1, s.z + uz * hw, s.x - ux * hw, y1, s.z - uz * hw);

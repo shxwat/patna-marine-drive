@@ -292,6 +292,55 @@ export function concreteLook(base = {}, { formwork = 1, tint = 1 } = {}) {
   return mat;
 }
 
+// ---------------------------------------------------------------- dressed stone and painted render
+// For the reconstructed landmarks (maidan-landmarks.js). Unlike concreteLook it keeps the vertex colour (red and buff
+// sandstone, white render, green paint) and only adds the scanned grain, ashlar courses (ashlar = 1: 0.6 m courses,
+// 1.2 m blocks laid half-bond, each block's tone a little different), rain streaks down the walls and the wet darkening.
+export function stoneLook(base = {}, { ashlar = 0, grain = 0.5, streaks = 1 } = {}) {
+  const pbr = T().concrete;
+  const mat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.78, metalness: 0.0, envMapIntensity: 0.7, ...base });
+  inject(mat, 'stone' + ashlar + '-' + streaks, {
+    uniforms: { rxCD: { value: pbr.map }, rxCN: { value: pbr.nor }, rxCR: { value: pbr.rough }, uWetW: WU.uWetW },
+    decl: `uniform sampler2D rxCD, rxCN, rxCR; uniform float uWetW;
+      float rxHash(vec2 p) { return fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5453); }`,
+    color: /* glsl */`
+      vec3 cn = normalize(rxWN), an = abs(cn);
+      int ax = an.y > max(an.x, an.z) ? 1 : an.x > an.z ? 0 : 2;
+      vec2 cu = ax == 1 ? rxPW.xz : ax == 0 ? rxPW.zy : rxPW.xy;
+      float hz = ax == 0 ? rxPW.z : rxPW.x;
+      vec2 ctuv = cu / 2.71;
+      float castTone = dot(texture2D(rxCD, ctuv).rgb, vec3(.25, .65, .10)) / .235;
+      float rxDist = length(vViewPosition);
+      float vert = 1. - smoothstep(.5, .8, an.y);
+      vec3 col = diffuseColor.rgb * mix(1., castTone, ${grain.toFixed(2)});
+      float course = floor(rxPW.y / .6), shift = mod(course, 2.) * .6;
+      float fy = fwidth(rxPW.y) + .002, fh = fwidth(hz) + .002, near = 1. - smoothstep(70., 190., rxDist);
+      float joint = max(rxCov(mod(rxPW.y + .3, .6) - .3, .01, fy), rxCov(mod(hz + shift + .6, 1.2) - .6, .01, fh)) * vert * ${ashlar.toFixed(1)} * near;
+      col *= (1. - joint * .3) * (1. + (rxHash(vec2(floor((hz + shift) / 1.2), course)) - .5) * .09 * ${ashlar.toFixed(1)} * vert);
+      // rain streaks: thin darker runs in some columns, fading along their length
+      float sc = floor(hz * 1.7), sh = rxHash(vec2(sc, 3.1));
+      float streak = step(.68, sh) * (.55 + .45 * sin(rxPW.y * .23 + sh * 40.)) * vert * ${streaks.toFixed(1)} * (1. - smoothstep(.2, .5, abs(fract(hz * 1.7) - .5)));
+      col *= 1. - streak * .07;
+      float cWet = uWetW * (smoothstep(.35, .85, cn.y) + .45 * vert);
+      diffuseColor.rgb = col * (1. - cWet * .26);
+    `,
+    rough: /* glsl */`
+      roughnessFactor = mix(roughnessFactor, texture2D(rxCR, ctuv).r, .5);
+      roughnessFactor = mix(roughnessFactor, roughnessFactor * .55, cWet);
+    `,
+    normal: /* glsl */`
+      { vec3 tn = texture2D(rxCN, ctuv).xyz * 2. - 1.;
+        float ns = .35 * (1. - smoothstep(30., 130., rxDist) * .6);
+        vec3 wn = ax == 1 ? vec3(tn.x * ns, 1. * sign(cn.y), -tn.y * ns) : ax == 0 ? vec3(sign(cn.x), tn.y * ns, tn.x * ns) : vec3(tn.x * ns, tn.y * ns, sign(cn.z));
+        wn = normalize(wn + cn * .001);
+        vec3 gv = normalize((viewMatrix * vec4(cn, 0.)).xyz);
+        normal = normalize(normal + (normalize((viewMatrix * vec4(wn, 0.)).xyz) - gv));
+        normal = rxBump(-vViewPosition, normal, -joint * .004); }
+    `,
+  });
+  return mat;
+}
+
 // ---------------------------------------------------------------- median earth with patchy dry grass
 export function medianLook(base = {}) {
   const t = T();
@@ -325,10 +374,12 @@ export function medianLook(base = {}) {
 
 // ---------------------------------------------------------------- promenade pavers
 // uv = (s / 2.4, u / 2.4): 60 cm granite slabs, staggered rows, dirt in the joints, rocked slabs, stains
-export function paverLook(base = {}, { plaza = false } = {}) {
+// granite: 60 cm square granite tiles laid along the walk (uv = along / across in 2.4 m units), as on the JP Ganga
+// Path promenade (Commons, "Marine drive, Patna, Bihar.jpg", CC0); the scan gives the grain, the tiles their tone
+export function paverLook(base = {}, { plaza = false, granite = false } = {}) {
   const pbr = A.tex.pavers;
   const mat = new THREE.MeshStandardMaterial({ roughness: .81, metalness: 0, envMapIntensity: .85, ...base });
-  inject(mat, plaza ? 'plazaScan' : 'paverScan', {
+  inject(mat, granite ? 'graniteScan' : plaza ? 'plazaScan' : 'paverScan', {
     uniforms: { rxPvD: { value: pbr.map }, rxPvN: { value: pbr.nor }, rxPvR: { value: pbr.rough }, ...WU },
     decl: 'uniform sampler2D rxPvD, rxPvN, rxPvR;\n' + WET_DECL + WET_GLSL,
     last: 'gl_FragColor.a = normalize(rxWN).y > .7 ? 1.75 + wPud * 1.25 : 1.0;',
@@ -340,6 +391,17 @@ export function paverLook(base = {}, { plaza = false } = {}) {
       vec3 stone = mix(vec3(stoneTone), pv, .53);
       float topMask = smoothstep(.15, .85, rxWN.y);
       vec3 col = mix(diffuseColor.rgb * .65, stone * (1.05 + .65 * diffuseColor.rgb), topMask);
+      ${granite ? `{
+        vec2 tg = rxUV * 4.;
+        vec2 cell = floor(tg), f = abs(fract(tg) - .5);
+        float h = fract(sin(dot(cell, vec2(12.9898, 78.233))) * 43758.5453);
+        float jw = fwidth(tg.x) + fwidth(tg.y);
+        float joint = smoothstep(.5 - .009 - jw, .5 - .009, max(f.x, f.y)) * .8 * (1. - smoothstep(60., 150., rxDist));
+        float dust = rxF(rxPW.xz * .31) * .6 + rxF(rxPW.xz * 1.7) * .4;
+        vec3 gran = vec3(.215, .215, .22) * (.82 + .3 * h) * (.8 + .4 * stoneTone / .35);
+        gran = mix(gran, vec3(.3, .27, .22), smoothstep(.45, .85, dust) * .5);
+        col = mix(col, mix(gran, gran * .45 + vec3(.05, .04, .03), joint), topMask);
+      }` : ''}
       float wPud = 0., wHalo = 0.;
       if (uWetP > .02 && topMask > .5) wetPuddle(rxPW.xz, -.09, wPud, wHalo);
       col *= 1. - uWetW * .3 - wHalo * .14;
@@ -349,7 +411,7 @@ export function paverLook(base = {}, { plaza = false } = {}) {
     normal: /* glsl */`
       if (topMask > .5) {
         vec3 tn = texture2D(rxPvN, puv).xyz * 2. - 1.;
-        float relief = .82 * (1. - smoothstep(24., 105., rxDist) * .65);
+        float relief = ${granite ? '.22' : '.82'} * (1. - smoothstep(24., 105., rxDist) * .65);
         vec3 wn = normalize(vec3(tn.x * relief, 1., -tn.y * relief));
         vec3 up = normalize((viewMatrix * vec4(0., 1., 0., 0.)).xyz);
         normal = normalize(normal + (normalize((viewMatrix * vec4(wn, 0.)).xyz) - up));

@@ -8,9 +8,8 @@
 // Pure data + arithmetic: this runs inside a worker too (no DOM, no three.js).
 const FH = 3.1, PLINTH = 0.45;   // city-houses.js storey height and plinth
 
+// Biscomaun Bhawan and the Shri Krishna Memorial Hall are rebuilt as models (LANDMARK_MODELS below).
 export const LANDMARK_SPECS = [
-  { n: 'Biscomaun Towers', x: -306.5, z: 81.8, floors: 18, paint: 0xe9e6de },
-  { n: 'SriKrishna Memorial Hall', x: 12.6, z: 687.8, floors: 5, paint: 0xe6dcc4 },
   { n: 'City Centre Mall', x: -254.9, z: -490.8, floors: 5, paint: 0xd9dde0, clearInside: true },   // a 4-storey arcade
   { n: 'Udyog Bhavan', x: -400.1, z: 875, floors: 7, paint: 0xdccaa2 },
   { n: 'Srikrishna Science Centre', x: -410.6, z: 108.7, floors: 4, paint: 0xd8c39a, r: 12 },
@@ -22,7 +21,32 @@ function isCourtMain(x, z, span) {
 
 // open ground the survey covered with a footprint: the Gandhi statue's plinth; the Karuna Stupa's podium at
 // Buddha Smriti Park (cityside.js builds the stupa itself)
-export const LANDMARK_CLEAR = [{ x: -137.1, z: 253.5, r: 14 }, { x: -1482, z: -401, r: 40 }];
+// The landmarks round Gandhi Maidan that maidan-landmarks.js rebuilds from their footprints and photographs; each
+// clears the generic footprint within `clear` m of its centre. verified / approx say what each model rests on.
+export const LANDMARK_MODELS = [
+  { id: 'sabhyata', n: 'Sabhyata Dwar', x: 214.3, z: 389.1, clear: 10,
+    verified: 'OSM footprint 24.6 x 6.9 m (way 875652132), 32 m high, buff and red sandstone, two-tier ogee arches on banded red columns, Megasthenes inscription, chakra roundels, stupa and lion capital on top, faces the Ganga',
+    approx: 'arch and cornice proportions, the lion capital' },
+  { id: 'biscomaun', n: 'Biscomaun Bhawan', x: -306.5, z: 81.8, clear: 14,
+    verified: 'OSM footprint (way 323806664), 18 floors, white slab with punched windows and AC units, green-banded arcade under the roof, glazed revolving-restaurant drum, tricolour crown, antennas',
+    approx: 'storey height, drum diameters, the service core position' },
+  { id: 'gyan', n: 'Gyan Bhawan', x: 107, z: 323, clear: 8,
+    verified: 'OSM footprint (way 590736711), 25 m (Google Open Buildings 2.5D), cream walls with blue curtain glazing, curved white roof canopy, ज्ञान भवन lettering',
+    approx: 'placement of the glazing and the canopy span' },
+  { id: 'bapu', n: 'Bapu Sabhagar', x: 44, z: 411, clear: 22,
+    verified: 'circular OSM footprint about 104 m across, 22 m (Google Open Buildings 2.5D), 5,000-seat hall (Wikipedia)',
+    approx: 'facade and roof: no openly licensed exterior photograph found; modelled as a stone drum with a glazed band under a shallow dome' },
+  { id: 'skm', n: 'Shri Krishna Memorial Hall', x: 16.1, z: 686.4, clear: 40,
+    verified: 'circular OSM footprint about 64 m across (way 315604518), a broad low white dome ringed by small vaulted entrance hoods on slender posts (Commons photograph)',
+    approx: 'hood count, span and height; dome height' },
+  { id: 'kargil', n: 'Kargil Chowk', x: -153.6, z: 829.8, clear: 19,
+    verified: 'OSM roundabout (way 133727151), white chhatri of four slender columns with cusped arches under a dome, red panels, black-and-white bollards',
+    approx: 'chhatri height and column spacing' },
+  { id: 'gandhi', n: 'Mahatma Gandhi statue', x: -137.1, z: 253.5, clear: 14,
+    verified: '22 m in all: 12.2 m bronze on a 7.3 m pedestal over steps (Wikipedia); standing in a shawl with two children, on a wave over a scroll lettered मेरा जीवन ही मेरा सन्देश है; chamfered pink sandstone pedestal in ashlar courses with a framed bronze relief (अंग्रेजों भारत छोड़ो : अगस्त क्रांति 1942), बापू label, white marble plaque, flood lights at the top corners (Commons photograph)',
+    approx: 'the figures are the game\'s own people posed under a modelled shawl, not the sculpture; the relief is a drawn frieze; side and rear panel subjects' },
+];
+export const LANDMARK_CLEAR = [{ x: -1482, z: -401, r: 40 }, ...LANDMARK_MODELS.map((L) => ({ x: L.x, z: L.z, r: L.clear }))];
 // Golghar Park, the walled garden round Golghar (OSM way 207748176, ODbL), city frame metres. Nothing but the
 // dome stands in it: the survey's detections inside are tree crowns and the fountain (cityside.js builds both).
 export const GOLGHAR_PARK = [[84.6, -161.9], [57.9, -8.7], [-16.5, -19.8], [-14.2, -41.2], [-89.4, -51.6], [-82.0, -114.3], [-63.4, -185.8], [13.8, -172.5]];
