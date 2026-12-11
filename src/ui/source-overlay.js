@@ -4,10 +4,15 @@
 //      footprint outlined by where its height comes from:
 //        green  recorded (OSM height / levels tags)     cyan  Google Open Buildings 2.5D (model estimate)
 //        amber  estimated (no height data)              red   procedural infill (no footprint data either)
+//      and, a metre higher, the original source outline of every footprint the bake changed
+//      (assets/osm/city/footprint-audit.json.gz, tools/osm/footprint-audit.py):
+//        violet shifted (moved off a lane)   yellow trimmed or split   pink removed
 //   I  inspector: the building straight ahead (up to 120 m) - its footprint source and height source
 import * as THREE from 'three';
 
 const AUDIT = new URL('../../assets/osm/city/source-audit.json', import.meta.url).href;
+const FOOTPRINT_AUDIT = new URL('../../assets/osm/city/footprint-audit.json.gz', import.meta.url).href;
+const CHANGE_COLOR = { shifted: 0xb07cff, trimmed: 0xfff06a, split: 0xfff06a, removed: 0xff6ad5 };
 const HEIGHT_COLOR = { recorded: 0x3ee06a, gob25: 0x35c8ff, estimated: 0xffb02e, procedural: 0xff3b3b };
 const HEIGHT_LABEL = {
   recorded: 'recorded height (OSM tags)',
@@ -24,7 +29,7 @@ export function createSourceOverlay(scene, world) {
   const group = new THREE.Group(); group.name = 'source overlay'; group.visible = false; group.renderOrder = 999;
   scene.add(group);
   const mat = (color) => new THREE.LineBasicMaterial({ color, depthTest: false, transparent: true, opacity: 0.92 });
-  let roads = null, footprints = null, audit = null, loading = null, lastRefresh = -1e9;
+  let roads = null, footprints = null, audit = null, loading = null, lastRefresh = -1e9, changes = [];
   const y = (x, z) => world.terrainAt(x, z) + 0.6;
 
   async function loadRoads() {
@@ -40,6 +45,15 @@ export function createSourceOverlay(scene, world) {
       roads.add(new THREE.LineSegments(g, mat(k ? 0xff2bd6 : 0xffffff)));
     });
     group.add(roads);
+    // original outlines of the footprints the bake changed (optional: the overlay works without it)
+    try {
+      const res = await fetch(FOOTPRINT_AUDIT);
+      const text = await new Response(res.body.pipeThrough(new DecompressionStream('gzip'))).text();
+      changes = JSON.parse(text).items.map((it) => {
+        let x = 0, z = 0; for (const [px, pz] of it.pts) { x += px; z += pz; }
+        return { ...it, x: x / it.pts.length, z: z / it.pts.length };
+      });
+    } catch (e) { console.warn('footprint audit unavailable', e); }
   }
   function refreshFootprints(focus) {
     if (footprints) { group.remove(footprints); footprints.traverse((o) => o.geometry?.dispose()); }
@@ -61,6 +75,19 @@ export function createSourceOverlay(scene, world) {
       const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(p, 3));
       footprints.add(new THREE.LineSegments(g, mat(HEIGHT_COLOR[k])));
     }
+    const was = {};
+    for (const c of changes) {
+      if (Math.abs(c.x - focus.x) > 900 || Math.abs(c.z - focus.z) > 900) continue;
+      const a = (was[c.c] ||= []), top = world.terrainAt(c.x, c.z) + 1.7;
+      for (let i = 0; i < c.pts.length; i++) {
+        const p = c.pts[i], q = c.pts[(i + 1) % c.pts.length];
+        a.push(p[0], top, p[1], q[0], top, q[1]);
+      }
+    }
+    for (const [k, p] of Object.entries(was)) {
+      const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(p, 3));
+      footprints.add(new THREE.LineSegments(g, mat(CHANGE_COLOR[k])));
+    }
     group.add(footprints);
   }
   return {
@@ -80,7 +107,9 @@ export function createSourceOverlay(scene, world) {
     inspect(camera) {
       const d = new THREE.Vector3(); camera.getWorldDirection(d); d.y = 0; d.normalize();
       for (let s = 2; s < 120; s += 1) {
-        const x = camera.position.x + d.x * s, z = camera.position.z + d.z * s, b = world.buildingAt?.(x, z);
+        const x = camera.position.x + d.x * s, z = camera.position.z + d.z * s, lm = world.landmarkAt?.(x, z);
+        if (lm) return `${lm.n} - reconstructed landmark · verified: ${lm.verified} · approximated: ${lm.approx}`;
+        const b = world.buildingAt?.(x, z);
         if (!b) continue;
         const hs = heightSource(b);
         const foot = hs === 'procedural' ? 'procedural infill - no footprint data' : (b.src || (b.tagged >= 2 ? 'Microsoft ML Buildings' : 'OpenStreetMap')) + ' footprint';

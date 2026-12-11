@@ -7,3 +7,4 @@ __pycache__/
 tools/node_modules
 .vercel
 .env*
+.venv/
