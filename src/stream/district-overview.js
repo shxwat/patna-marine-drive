@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 
-// Six int32s per building. Only this coarse footprint index stays resident for
+// Six int32s per box (one per building, a few for one too big to box off the roads). Only this coarse footprint index stays resident for
 // map drawing, distant skylines and conservative contacts while a tile downloads.
 export class DistrictOverview {
   constructor(records) {

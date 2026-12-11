@@ -114,3 +114,78 @@ export function landmarkCells(scene) {
   });
   return cells;
 }
+
+// A clipped ring without repeated points, zero-width spikes (a vertex whose neighbours coincide) or collinear
+// back-and-forth runs, as Sutherland-Hodgman leaves where a concave footprint is cut into separate pieces.
+export function cleanRing(pts) {
+  let p = pts.slice();
+  for (let changed = true; changed && p.length > 2;) {
+    changed = false;
+    const out = [];
+    for (let i = 0; i < p.length; i++) {
+      const a = out.length ? out[out.length - 1] : p[p.length - 1], b = p[i];
+      if (Math.hypot(b[0] - a[0], b[1] - a[1]) < 0.05) { changed = true; continue; }
+      out.push(b);
+    }
+    p = out;
+    for (let i = 0; i < p.length && p.length > 2; i++) {
+      const a = p[(i + p.length - 1) % p.length], b = p[i], c = p[(i + 1) % p.length];
+      const cross = (b[0] - a[0]) * (c[1] - b[1]) - (b[1] - a[1]) * (c[0] - b[0]);
+      const dot = (b[0] - a[0]) * (c[0] - b[0]) + (b[1] - a[1]) * (c[1] - b[1]);
+      if (Math.abs(cross) < 0.02 && (dot < 0 || Math.hypot(c[0] - a[0], c[1] - a[1]) < 0.05 || Math.abs(cross) < 1e-6)) { p.splice(i, 1); i--; changed = true; }
+    }
+  }
+  return p;
+}
+// true when two non-adjacent edges of the ring cross or touch
+export function selfIntersects(pts) {
+  const n = pts.length, cross = (o, a, b) => (a[0] - o[0]) * (b[1] - o[1]) - (a[1] - o[1]) * (b[0] - o[0]);
+  const hit = (p1, p2, q1, q2) => {
+    const d1 = cross(q1, q2, p1), d2 = cross(q1, q2, p2), d3 = cross(p1, p2, q1), d4 = cross(p1, p2, q2);
+    return ((d1 > 0) !== (d2 > 0) || d1 === 0 || d2 === 0) && ((d3 > 0) !== (d4 > 0) || d3 === 0 || d4 === 0)
+      && Math.min(p1[0], p2[0]) <= Math.max(q1[0], q2[0]) && Math.min(q1[0], q2[0]) <= Math.max(p1[0], p2[0])
+      && Math.min(p1[1], p2[1]) <= Math.max(q1[1], q2[1]) && Math.min(q1[1], q2[1]) <= Math.max(p1[1], p2[1]);
+  };
+  for (let i = 0; i < n; i++) for (let j = i + 2; j < n; j++) {
+    if (i === 0 && j === n - 1) continue;
+    if (hit(pts[i], pts[(i + 1) % n], pts[j], pts[(j + 1) % n])) return true;
+  }
+  return false;
+}
+// Axis-aligned rectangles that together cover a rasterised footprint (cellsOf), for the far overview: a grid of
+// S x S cells whose squares are at least `fill` footprint, merged greedily into the largest rectangles first, at
+// most `max`.
+// Returns [x0, z0, x1, z1] boxes in metres and the share of the footprint's cells they cover.
+export function coverRects(cells, max = 12, fill = 0.6, S = 4) {
+  let i0 = Infinity, j0 = Infinity, i1 = -Infinity, j1 = -Infinity;
+  for (let k = 0; k < cells.length; k += 2) { i0 = Math.min(i0, cells[k]); i1 = Math.max(i1, cells[k]); j0 = Math.min(j0, cells[k + 1]); j1 = Math.max(j1, cells[k + 1]); }
+  if (!cells.length) return { rects: [], covered: 0 };
+  const NI = Math.floor((i1 - i0) / S) + 1, NJ = Math.floor((j1 - j0) / S) + 1, count = new Uint8Array(NI * NJ);
+  for (let k = 0; k < cells.length; k += 2) count[Math.floor((cells[k] - i0) / S) * NJ + Math.floor((cells[k + 1] - j0) / S)]++;
+  const on = new Uint8Array(NI * NJ);
+  for (let q = 0; q < on.length; q++) on[q] = count[q] >= S * S * fill ? 1 : 0;
+  const rects = []; let covered = 0;
+  while (rects.length < max) {
+    // the largest all-on rectangle (histogram method over rows)
+    let best = null, bestArea = 0;
+    const h = new Int32Array(NJ);
+    for (let a = 0; a < NI; a++) {
+      for (let b = 0; b < NJ; b++) h[b] = on[a * NJ + b] ? h[b] + 1 : 0;
+      for (let b = 0; b < NJ; b++) {
+        if (!h[b]) continue;
+        let minH = h[b];
+        for (let e = b; e < NJ && h[e]; e++) {
+          minH = Math.min(minH, h[e]);
+          const area = minH * (e - b + 1);
+          if (area > bestArea) { bestArea = area; best = [a - minH + 1, b, a, e]; }
+        }
+      }
+    }
+    if (!best) break;
+    const [a0, b0, a1, b1] = best;
+    for (let a = a0; a <= a1; a++) for (let b = b0; b <= b1; b++) { on[a * NJ + b] = 0; covered += count[a * NJ + b]; }
+    // clamp the squares to the cells actually inside the footprint along the outer edges
+    rects.push([(i0 + a0 * S) * R, (j0 + b0 * S) * R, Math.min((i0 + (a1 + 1) * S) * R, (i1 + 1) * R), Math.min((j0 + (b1 + 1) * S) * R, (j1 + 1) * R)]);
+  }
+  return { rects, covered: covered / (cells.length / 2) };
+}

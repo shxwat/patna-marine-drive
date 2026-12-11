@@ -175,7 +175,8 @@ export function dropParkDetections(list, land) {
   let n = 0;
   for (let i = list.length - 1; i >= 0; i--) {
     const b = list[i];
-    if (!(b.tagged >= 2) || !b.pts?.length) continue;
+    // tagged 2 also marks OSM footprints whose height was estimated: only a machine source counts here
+    if (!(b.tagged >= 2) || b.name || /OpenStreetMap/i.test(b.src || '') || !b.pts?.length) continue;
     let cx = 0, cz = 0;
     for (const [x, z] of b.pts) { cx += x / b.pts.length; cz += z / b.pts.length; }
     if (open(cx, cz) && b.pts.every(([x, z]) => open(x, z))) { list.splice(i, 1); n++; }
