@@ -4,6 +4,8 @@ import { gltfLoader, initAssetCache, texture as sharedTexture } from './asset-ca
 import { mergeGeometries, mergeVertices } from '../../lib/addons/BufferGeometryUtils.js';
 import { fallbackMotion, getBones, reach } from '../people/rig.js';
 import * as SkeletonUtils from '../../lib/addons/SkeletonUtils.js';
+import { loadPedestrianCast } from '../pedestrians/cast.js';
+import { loadScanReview } from '../pedestrians/scan-review.js';
 import { waterNormal } from './tex.js';
 import { SCORPIO_S11, SCORPIO_S11_CABIN, Z_BLACK, finishScorpioS11 } from '../vehicles/scorpio-s11.js';
 import { repaintModelPlate } from '../vehicles/plates.js';
@@ -376,8 +378,8 @@ async function loadVehicles(quality, requested) {
 }
 
 // ---------- people ----------
-async function loadMotion() {
-  const response = await fetch(ROOT + 'assets/anims/crowd-motion.bin.gz');
+async function loadMotion(url = ROOT + 'assets/anims/crowd-motion.bin.gz') {
+  const response = await fetch(url);
   if (!response.ok) throw new Error('Could not load crowd animations');
   const data = await new Response(response.body.pipeThrough(new DecompressionStream('gzip'))).arrayBuffer();
   const headerLength = new DataView(data).getUint32(0, true);
@@ -420,13 +422,24 @@ async function loadMotion() {
 }
 
 async function loadPeople() {
-  const [motion, list, tex] = await Promise.all([
+  const npcMode = new URLSearchParams(location.search).get('npc');
+  const scans = npcMode === 'scans' ? loadScanReview(ROOT, loader, loadMotion) : [];
+  const adults = npcMode === 'adults' ? loadPedestrianCast(ROOT, loader, loadMotion, { adults: true }) : [];
+  const cast = npcMode === 'legacy' ? [] :
+    loadPedestrianCast(ROOT, loader, loadMotion).catch(error => {
+      console.warn('[pedestrians] using the bundled base cast', error.message);
+      return [];
+    });
+  const [motion, list, tex, pedestrians, scanReview, adultReview] = await Promise.all([
     loadMotion().catch(() => loadMotion()).catch(() => ({})),
     Promise.all([...AVATARS, HERO.name].map(name => {
       const url=ROOT+`assets/models/crowd/${name}.glb`;
       return loader.loadAsync(url).catch(() => loader.loadAsync(url));
     })),
     loadImpostor('people'),
+    cast,
+    scans,
+    adults,
   ]);
   A.people = list.map(({scene: root}, i) => {
     const name = AVATARS[i] || HERO.name, own = motion[AVATARS[i] ? name : HERO.body];
@@ -441,6 +454,13 @@ async function loadPeople() {
   });
   // the player: his own model on man_pattern's body and rig, so he moves with that template's baked clips
   A.hero = A.people.pop();
+  A.pedestrians = pedestrians;
+  A.scanReview = scanReview;
+  A.adultReview = adultReview;
+  // One registry for every rig the crowd pool can draw. Legacy indices come first, the pedestrian cast
+  // starts at castBase, and districts append their own templates (the station coolie) at the end.
+  A.castBase = A.people.length;
+  A.templates = [...A.people, ...pedestrians, ...scanReview, ...adultReview];
   A.peopleAtlas = { tex, n: A.people.length, rows: 9, walkFrames: 8 };
 }
 

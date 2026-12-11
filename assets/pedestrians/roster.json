@@ -1,0 +1,152 @@
+[
+  {
+    "id": "campus-cyclist",
+    "role": "student",
+    "gender": 1,
+    "palettes": [
+      "#98b5c4",
+      "#ac968c"
+    ],
+    "card": 7
+  },
+  {
+    "id": "campus-reader",
+    "role": "student",
+    "gender": 0,
+    "palettes": [
+      "#b3a4bc",
+      "#c7b89b"
+    ],
+    "card": 4
+  },
+  {
+    "id": "campus-runner",
+    "role": "student",
+    "gender": 0,
+    "palettes": [
+      "#b7c5bb",
+      "#c1a2a5"
+    ],
+    "card": 4
+  },
+  {
+    "id": "office-commuter",
+    "role": "office",
+    "gender": 1,
+    "palettes": [
+      "#c4bcc0",
+      "#b1c1cc"
+    ],
+    "card": 3
+  },
+  {
+    "id": "office-administrator",
+    "role": "office",
+    "gender": 0,
+    "palettes": [
+      "#bac1ba",
+      "#c9b1b9"
+    ],
+    "card": 4
+  },
+  {
+    "id": "office-associate",
+    "role": "office",
+    "gender": 0,
+    "palettes": [
+      "#b3bbc8",
+      "#c6b0a0"
+    ],
+    "card": 4
+  },
+  {
+    "id": "tea-vendor",
+    "role": "vendor",
+    "gender": 1,
+    "palettes": [
+      "#c6ac79",
+      "#aebc9f"
+    ],
+    "card": 1
+  },
+  {
+    "id": "snack-vendor",
+    "role": "vendor",
+    "gender": 1,
+    "palettes": [
+      "#c5afa8",
+      "#abb8a7"
+    ],
+    "card": 6
+  },
+  {
+    "id": "retired-teacher",
+    "role": "elder",
+    "gender": 0,
+    "palettes": [
+      "#baa1ab",
+      "#adc1ae"
+    ],
+    "card": 2
+  },
+  {
+    "id": "retired-clerk",
+    "role": "elder",
+    "gender": 1,
+    "palettes": [
+      "#bbc3ca",
+      "#c1aa91"
+    ],
+    "card": 1
+  },
+  {
+    "id": "traffic-constable",
+    "role": "police",
+    "gender": 1,
+    "palettes": [
+      "#e4c896",
+      "#bda375"
+    ],
+    "card": 3
+  },
+  {
+    "id": "beat-constable",
+    "role": "police",
+    "gender": 0,
+    "palettes": [
+      "#dbbe8e",
+      "#c5a979"
+    ],
+    "card": 4
+  },
+  {
+    "id": "market-shopper",
+    "role": "everyday",
+    "gender": 0,
+    "palettes": [
+      "#c2b1a6",
+      "#acb9c5"
+    ],
+    "card": 2
+  },
+  {
+    "id": "riverfront-walker",
+    "role": "everyday",
+    "gender": 1,
+    "palettes": [
+      "#b4c1ab",
+      "#b9aec8"
+    ],
+    "card": 5
+  },
+  {
+    "id": "neighbourhood-parent",
+    "role": "everyday",
+    "gender": 1,
+    "palettes": [
+      "#b0bcc1",
+      "#c5b68f"
+    ],
+    "card": 0
+  }
+]

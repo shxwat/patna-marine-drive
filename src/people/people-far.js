@@ -1,187 +1,204 @@
+import { FAR_SCAN } from '../pedestrians/scan-review.js';
 import * as THREE from 'three';
 import * as SkeletonUtils from '../../lib/addons/SkeletonUtils.js';
+import { gaitName } from '../pedestrians/gait.js';
 
-// Far crowd tier: people past ~35 m are drawn from vertex-animation textures instead of as skinned avatars.
-// Each template's walk / run / idle cycles and its standing and sitting poses are skinned once on the CPU
-// (spread over the first seconds of play) into a texture of vertex positions and normals per pose frame. All
-// far people of a template then draw in one instanced call per material, each instance blending two frames,
-// with no mixer, bone hierarchy or bone texture of its own. Near people keep the full rig and foot IK.
-
-// pose: [clip, frames, loop]; acts without a pose of their own use the idle cycle
+// Each pose is one row of skinning matrices. All instances of a rig share these rows,
+// and each vertex samples two rows using its own pedestrian's clip and phase.
 const POSES = {
-  walk: ['walk', 8, true], run: ['run', 6, true], idle: ['idle', 6, true], talk: ['talk', 4, true],
-  sitG: ['sitG', 2, true], sitL: ['sitL', 2, true],
-  sitC: ['sitC', 1], sitI: ['sitI', 1], sitT: ['sitT', 1], fold: ['fold', 1], talkI: ['talkI', 1], phone: ['phone', 1],
-  phoneI: ['phoneI', 1], pace: ['pace', 1], rail: ['rail', 1], railC: ['railC', 1], eat: ['eat', 1], crouch: ['crouch', 1],
+  walk: 14, walk2: 14, walkF: 12, run: 12, sprint: 12, idle: 8, idle2: 8,
+  talk: 8, talkI: 8, sitG: 4, sitL: 6, sitC: 1, sitI: 4, sitT: 4,
+  fold: 1, phone: 5, phoneI: 5, pace: 1, rail: 1, railC: 1, eat: 4, crouch: 1,
 };
-const W = 1024;   // texture width (vertices per row)
+// Keep the review adults' conversation cues when they switch to GPU instancing.
+const ADULT_POSES = { ...POSES, agree: 5, yes: 5, no: 5, headShake: 5, pace: 7 };
 
-function patch(material, key) {
-  const m = material.clone();
-  m.onBeforeCompile = (sh) => {
-    sh.uniforms.vatP = m.userData.vatP; sh.uniforms.vatN = m.userData.vatN; sh.uniforms.vatRows = m.userData.vatRows;
-    sh.vertexShader = sh.vertexShader
+function boneMaterial(source, rows) {
+  const material = source.clone();
+  // The instanced LOD retains the albedo and alpha cutouts. At this distance the
+  // normal and roughness lookups cost more than the texture detail they resolve.
+  material.normalMap = null;
+  material.roughnessMap = null;
+  material.onBeforeCompile = (shader) => {
+    shader.uniforms.crowdBones = rows;
+    shader.vertexShader = shader.vertexShader
       .replace('#include <common>', `#include <common>
-        uniform highp sampler2D vatP; uniform highp sampler2D vatN; uniform int vatRows; attribute vec3 vatF;`)
+        uniform highp sampler2D crowdBones;
+        attribute vec4 skinIndex;
+        attribute vec4 skinWeight;
+        attribute vec3 poseFrames;
+        vec4 poseColumn(int x) {
+          return mix(texelFetch(crowdBones, ivec2(x, int(poseFrames.x)), 0),
+            texelFetch(crowdBones, ivec2(x, int(poseFrames.y)), 0), poseFrames.z);
+        }
+        mat4 poseBone(float id) {
+          int x = int(id) * 3;
+          vec4 a = poseColumn(x), b = poseColumn(x+1), c = poseColumn(x+2);
+          return mat4(a.x,b.x,c.x,0., a.y,b.y,c.y,0., a.z,b.z,c.z,0., a.w,b.w,c.w,1.);
+        }`)
       .replace('#include <beginnormal_vertex>', `
-        ivec2 vatA = ivec2(gl_VertexID % ${W}, int(vatF.x) * vatRows + gl_VertexID / ${W});
-        ivec2 vatB = ivec2(vatA.x, int(vatF.y) * vatRows + gl_VertexID / ${W});
-        vec3 objectNormal = normalize(mix(texelFetch(vatN, vatA, 0).xyz, texelFetch(vatN, vatB, 0).xyz, vatF.z));`)
-      .replace('#include <begin_vertex>', `
-        vec3 transformed = mix(texelFetch(vatP, vatA, 0).xyz, texelFetch(vatP, vatB, 0).xyz, vatF.z);`);
+        mat4 skin = poseBone(skinIndex.x) * skinWeight.x + poseBone(skinIndex.y) * skinWeight.y;
+        if (skinWeight.z > 0.) skin += poseBone(skinIndex.z) * skinWeight.z;
+        if (skinWeight.w > 0.) skin += poseBone(skinIndex.w) * skinWeight.w;
+        vec3 objectNormal = normalize(mat3(skin) * normal);`)
+      .replace('#include <begin_vertex>', 'vec3 transformed = (skin * vec4(position, 1.)).xyz;');
   };
-  m.customProgramCacheKey = () => 'vat-' + key;
-  m.userData = { vatP: { value: null }, vatN: { value: null }, vatRows: { value: 1 } };
-  return m;
+  material.customProgramCacheKey = () => 'instanced-crowd-skin';
+  return material;
 }
 
 export class FarCrowd {
   constructor(scene, templates, capacity) {
     this.capacity = capacity;
+    this.scene = scene;
+    this.sets = templates.map((tpl) => ({ tpl, count: 0 }));
     this.queue = [];
-    this.sets = templates.map((tpl, t) => {
-      const root = SkeletonUtils.clone(tpl.root), meshes = [];
-      root.position.set(0, 0, 0); root.rotation.set(0, 0, 0); root.scale.set(1, 1, 1);
-      root.traverse((o) => { if (o.isSkinnedMesh) meshes.push(o); });
-      // pose frames of this template
-      const frames = [], keys = {};
-      for (const [key, [clip, n, loop]] of Object.entries(POSES)) {
-        const c = tpl.clips[clip]; if (!c) continue;
-        keys[key] = { start: frames.length, n, loop: !!loop, dur: c.duration, offset: tpl.gaits[clip]?.offset || 0, gait: !!tpl.gaits[clip] };
-        for (let k = 0; k < n; k++) frames.push([c, n === 1 ? (/^sit/.test(clip) ? Math.min(0.68, c.duration * 0.5) : c.duration * 0.3) : k / n * c.duration]);
+    this.transform = new THREE.Object3D();
+    this.tint = new THREE.Color();
+    this.white = new THREE.Color(0xffffff);
+    this.product = new THREE.Matrix4();
+    this.bone = new THREE.Matrix4();
+  }
+
+  prepare(id) {
+    const set = this.sets[id];
+    if (!set || set.root) return;
+    const { tpl } = set;
+    const root = set.root = SkeletonUtils.clone(tpl.root);
+    root.position.set(0, 0, 0); root.rotation.set(0, 0, 0); root.scale.setScalar(1);
+    set.mixer = new THREE.AnimationMixer(root);
+    set.frames = [];
+    set.keys = {};
+    set.parts = [];
+    const rigs = set.rigs = [];
+    for (const [key, n] of Object.entries(tpl.adults ? ADULT_POSES : POSES)) {
+      const clip = tpl.clips[key];
+      if (!clip) continue;
+      set.keys[key] = { start: set.frames.length, n, duration: clip.duration, offset: tpl.gaits[key]?.offset || 0 };
+      for (let frame = 0; frame < n; frame++) {
+        const time = n > 1 ? frame / n * clip.duration : Math.min(.68, clip.duration * .4);
+        set.frames.push([clip, time]);
       }
-      const F = frames.length;
-      const parts = meshes.map((src, j) => {
-        const V = src.geometry.attributes.position.count, rows = Math.ceil(V / W);
-        const geo = new THREE.BufferGeometry();
-        for (const name of ['position', 'normal', 'uv', 'uv1']) if (src.geometry.attributes[name]) geo.setAttribute(name, src.geometry.attributes[name]);
-        geo.setIndex(src.geometry.index);
-        const vatF = new THREE.InstancedBufferAttribute(new Float32Array(capacity * 3), 3).setUsage(THREE.DynamicDrawUsage);
-        geo.setAttribute('vatF', vatF);
-        const material = patch(src.material, tpl.name + j);
-        const mesh = new THREE.InstancedMesh(geo, material, capacity);
-        mesh.count = 0; mesh.frustumCulled = false; mesh.castShadow = false; mesh.receiveShadow = true;
-        mesh.userData.noReflect = true;
-        mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage); mesh.name = 'far crowd ' + tpl.name;
-        scene.add(mesh);
-        const pos = new Uint16Array(W * rows * F * 4), nor = new Int8Array(W * rows * F * 4);
-        return { src, mesh, vatF, rows, V, pos, nor };
-      });
-      const mixer = new THREE.AnimationMixer(root);
-      for (let f = 0; f < F; f++) this.queue.push([t, f]);
-      return { tpl, root, meshes, frames, keys, parts, mixer, ready: false, left: F };
+    }
+    root.traverse((source) => {
+      if (!source.isSkinnedMesh || (tpl.scan && source.name !== FAR_SCAN)) return;
+      if (tpl.adults && (source.userData.crowdDetail !== 2 || /^(Eyes|Eyebrows) compact$/.test(source.name))) return;
+      const { skeleton, bindMatrix } = source;
+      let rig = rigs.find((r) => r.bind.equals(bindMatrix) && r.skeleton.bones.length === skeleton.bones.length
+        && skeleton.bones.every((bone, i) => bone === r.skeleton.bones[i] && skeleton.boneInverses[i].equals(r.skeleton.boneInverses[i])));
+      if (!rig) {
+        const width = skeleton.bones.length * 3;
+        rig = { skeleton, bind: bindMatrix, width, rows: { value: null }, samples: new Uint16Array(width * set.frames.length * 4) };
+        rigs.push(rig);
+      }
+      const geometry = new THREE.BufferGeometry();
+      for (const name of ['position', 'normal', 'uv', 'uv1', 'skinIndex', 'skinWeight']) {
+        if (source.geometry.attributes[name]) geometry.setAttribute(name, source.geometry.attributes[name]);
+      }
+      geometry.setIndex(source.geometry.index);
+      const poses = new THREE.InstancedBufferAttribute(new Float32Array(this.capacity * 3), 3).setUsage(THREE.DynamicDrawUsage);
+      geometry.setAttribute('poseFrames', poses);
+      const mesh = new THREE.InstancedMesh(geometry, boneMaterial(source.material, rig.rows), this.capacity);
+      mesh.count = 0; mesh.visible = false; mesh.frustumCulled = false;
+      mesh.userData.noReflect = true;
+      mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+      mesh.name = 'far crowd ' + tpl.name;
+      const wardrobe = source.material.name === 'NPC_Wardrobe';
+      if (wardrobe) mesh.setColorAt(0, this.white);
+      this.scene.add(mesh);
+      set.parts.push({ mesh, poses, wardrobe });
     });
-    this.m = new THREE.Matrix4(); this.q = new THREE.Quaternion(); this.v = new THREE.Vector3(); this.s = new THREE.Vector3(); this.e = new THREE.Euler(0, 0, 0, 'YXZ');
+    if (set.parts.length) this.queue.push({ set, frame: 0 });
   }
 
-  // skins pose frames until `ms` have passed (at least one); true once every template is ready
   bake(ms) {
-    const t0 = performance.now();
+    const start = performance.now();
     while (this.queue.length) {
-      const [t, f] = this.queue.shift();
-      this.bakeFrame(this.sets[t], f);
-      if (performance.now() - t0 > ms) break;
+      const task = this.queue[0];
+      this.bakeFrame(task.set, task.frame++);
+      if (task.frame === task.set.frames.length) this.queue.shift();
+      if (performance.now() - start > ms) break;
     }
-    return !this.queue.length;
   }
 
-  bakeFrame(S, f) {
-    const [clip, time] = S.frames[f], mixer = S.mixer;
+  bakeFrame(set, frame) {
+    const [clip, time] = set.frames[frame];
+    const mixer = set.mixer;
     mixer.stopAllAction();
-    const action = mixer.clipAction(clip); action.reset().play(); action.time = time; action.setEffectiveWeight(1);
+    mixer.clipAction(clip).reset().play().time = time;
     mixer.update(0);
-    S.root.updateMatrixWorld(true);
-    const toHalf = THREE.DataUtils.toHalfFloat;
-    for (const P of S.parts) {
-      const mesh = P.src, sk = mesh.skeleton; sk.update();
-      const bm = sk.boneMatrices, bind = mesh.bindMatrix.elements, nb = sk.bones.length;
-      // per bone: boneMatrix * bindMatrix (column-major)
-      const C = P.C ||= new Float32Array(nb * 16);
-      for (let b = 0; b < nb; b++) {
-        const o = b * 16;
-        for (let c = 0; c < 4; c++) for (let r = 0; r < 4; r++) {
-          let s = 0; for (let k = 0; k < 4; k++) s += bm[o + k * 4 + r] * bind[c * 4 + k];
-          C[o + c * 4 + r] = s;
+    set.root.updateMatrixWorld(true);
+    for (const rig of set.rigs) {
+      rig.skeleton.update();
+      const matrices = rig.skeleton.boneMatrices, sample = THREE.DataUtils.toHalfFloat;
+      let at = frame * rig.width * 4;
+      for (let joint = 0; joint < rig.skeleton.bones.length; joint++) {
+        const matrix = this.product.multiplyMatrices(this.bone.fromArray(matrices, joint * 16), rig.bind).elements;
+        for (let row = 0; row < 3; row++) {
+          for (let col = 0; col < 4; col++) rig.samples[at++] = sample(matrix[col * 4 + row]);
         }
       }
-      const g = mesh.geometry.attributes, pos = g.position, nor = g.normal, si = g.skinIndex, sw = g.skinWeight;
-      const base = f * P.rows * W * 4, out = P.pos, on = P.nor;
-      for (let i = 0; i < P.V; i++) {
-        const x = pos.getX(i), y = pos.getY(i), z = pos.getZ(i);
-        const nx = nor ? nor.getX(i) : 0, ny = nor ? nor.getY(i) : 1, nz = nor ? nor.getZ(i) : 0;
-        let px = 0, py = 0, pz = 0, qx = 0, qy = 0, qz = 0;
-        for (let k = 0; k < 4; k++) {
-          const w = sw.getComponent(i, k); if (!w) continue;
-          const o = si.getComponent(i, k) * 16;
-          px += w * (C[o] * x + C[o + 4] * y + C[o + 8] * z + C[o + 12]);
-          py += w * (C[o + 1] * x + C[o + 5] * y + C[o + 9] * z + C[o + 13]);
-          pz += w * (C[o + 2] * x + C[o + 6] * y + C[o + 10] * z + C[o + 14]);
-          qx += w * (C[o] * nx + C[o + 4] * ny + C[o + 8] * nz);
-          qy += w * (C[o + 1] * nx + C[o + 5] * ny + C[o + 9] * nz);
-          qz += w * (C[o + 2] * nx + C[o + 6] * ny + C[o + 10] * nz);
-        }
-        const l = Math.hypot(qx, qy, qz) || 1, a = base + i * 4;
-        out[a] = toHalf(px); out[a + 1] = toHalf(py); out[a + 2] = toHalf(pz); out[a + 3] = 15360;
-        on[a] = Math.round(qx / l * 127); on[a + 1] = Math.round(qy / l * 127); on[a + 2] = Math.round(qz / l * 127);
-      }
     }
-    if (--S.left) return;
-    // every frame of this template is skinned: hand the textures to its materials
-    const F = S.frames.length;
-    for (const P of S.parts) {
-      const tp = new THREE.DataTexture(P.pos, W, P.rows * F, THREE.RGBAFormat, THREE.HalfFloatType);
-      const tn = new THREE.DataTexture(P.nor, W, P.rows * F, THREE.RGBAFormat, THREE.ByteType);
-      tn.internalFormat = 'RGBA8_SNORM';
-      for (const tx of [tp, tn]) { tx.minFilter = tx.magFilter = THREE.NearestFilter; tx.generateMipmaps = false; tx.needsUpdate = true; }
-      const u = P.mesh.material.userData; u.vatP.value = tp; u.vatN.value = tn; u.vatRows.value = P.rows;
+    if (frame + 1 !== set.frames.length) return;
+    for (const rig of set.rigs) {
+      const texture = new THREE.DataTexture(rig.samples, rig.width, set.frames.length, THREE.RGBAFormat, THREE.HalfFloatType);
+      texture.needsUpdate = true;
+      rig.rows.value = texture;
     }
-    S.ready = true;
-    S.mixer.stopAllAction(); S.mixer.uncacheRoot(S.root);
+    set.ready = true;
+    mixer.stopAllAction();
+    mixer.uncacheRoot(set.root);
+    set.mixer = null;
   }
 
-  ready(t) { return this.sets[t]?.ready; }
+  begin() { for (const set of this.sets) set.count = 0; }
 
-  begin() { for (const S of this.sets) S.n = 0; }
-
-  // one far person: pose frames from what they are doing (same choice as Avatar.move), clocks of their own
-  add(p, dt) {
-    const S = this.sets[p.tpl]; if (!S?.ready || S.n >= this.capacity) return false;
-    const speed = p.animSpeed || 0;
-    let key, u;
-    if (speed > 0.095) {
-      key = speed > 2.55 && S.keys.run ? 'run' : 'walk';
-      const k = S.keys[key]; u = (((p.phase ?? p.ph ?? 0) + k.offset) % 1 + 1) % 1;
-    } else {
-      const act = p.act === 'idle' ? 'idle' : p.act;
-      key = S.keys[act] ? act : 'idle';
-      const k = S.keys[key];
-      p.vt = (p.vt ?? Math.random() * k.dur) + dt * (p.tempo || 1);
-      u = k.n > 1 ? (p.vt / k.dur) % 1 : 0;
+  add(person, dt) {
+    const id = person.visualTpl ?? person.tpl, set = this.sets[id];
+    if (!set?.ready) { this.prepare(id); return false; }
+    if (set.count >= this.capacity) return false;
+    const speed = person.animSpeed || 0;
+    const moving = speed > .095;
+    const state = moving ? gaitName(set.tpl, speed, person.gait) : person.act === 'idle' ? person.idle : person.act;
+    const key = set.keys[state] || set.keys.idle;
+    let phase;
+    if (moving) phase = ((person.phase ?? person.ph ?? 0) + key.offset) % 1;
+    else {
+      person.vt = (person.vt ?? (person.ph || 0) * key.duration) + dt * (person.tempo || 1);
+      phase = (person.vt / key.duration) % 1;
     }
-    const k = S.keys[key], x = u * k.n, i0 = Math.floor(x) % k.n, i1 = k.loop ? (i0 + 1) % k.n : i0;
-    const n = S.n++;
-    this.e.set(0, p.yaw, 0); this.q.setFromEuler(this.e);
-    this.m.compose(this.v.set(p.x, p.y, p.z), this.q, this.s.setScalar(p.s || 1));
-    for (const P of S.parts) {
-      P.mesh.setMatrixAt(n, this.m);
-      P.vatF.array[n * 3] = k.start + i0; P.vatF.array[n * 3 + 1] = k.start + i1; P.vatF.array[n * 3 + 2] = x - Math.floor(x);
+    const position = phase * key.n, frame = Math.floor(position), n = set.count++;
+    const o = this.transform;
+    o.position.set(person.x, person.y, person.z);
+    o.rotation.y = person.yaw; o.scale.setScalar(person.s || 1); o.updateMatrix();
+    for (const { mesh, poses, wardrobe } of set.parts) {
+      mesh.setMatrixAt(n, o.matrix);
+      poses.setXYZ(n, key.start + frame, key.start + (frame + 1) % key.n, position - frame);
+      if (wardrobe) mesh.setColorAt(n, person.palette ? this.tint.set(person.palette) : this.white);
     }
     return true;
   }
 
   end() {
-    for (const S of this.sets) for (const P of S.parts) {
-      const n = S.n || 0;
-      P.mesh.count = n;
-      P.mesh.visible = n > 0;
-      if (n) {
-        P.mesh.instanceMatrix.clearUpdateRanges();
-        P.mesh.instanceMatrix.addUpdateRange(0, n * 16);
-        P.mesh.instanceMatrix.needsUpdate = true;
-        P.vatF.clearUpdateRanges();
-        P.vatF.addUpdateRange(0, n * 3);
-        P.vatF.needsUpdate = true;
+    for (const set of this.sets) for (const { mesh, poses, wardrobe } of set.parts || []) {
+      const n = mesh.count = set.count;
+      mesh.visible = n > 0;
+      if (!n) continue;
+      for (const attribute of wardrobe ? [mesh.instanceMatrix, poses, mesh.instanceColor] : [mesh.instanceMatrix, poses]) {
+        attribute.clearUpdateRanges();
+        attribute.addUpdateRange(0, n * attribute.itemSize);
+        attribute.needsUpdate = true;
       }
     }
+  }
+
+  stats() {
+    let instances = 0, draws = 0, bytes = 0;
+    for (const set of this.sets) {
+      instances += set.count;
+      if (set.count) draws += set.parts.length;
+      for (const rig of set.rigs || []) bytes += rig.samples.byteLength;
+    }
+    return { instances, draws, animationBytes: bytes, pendingRigs: this.queue.length };
   }
 }

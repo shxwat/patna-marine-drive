@@ -45,8 +45,10 @@ function coolieTemplate() {
     bag.traverse((o) => { if (o.isMesh) o.castShadow = true; });
     head.add(bag);
   }
-  A.people.push({ ...base, name: 'coolie', root });
-  return (COOLIE = A.people.length - 1);
+  // Registered after the pedestrian cast so its index never collides with a cast rig.
+  const list = A.templates || A.people;
+  list.push({ ...base, name: 'coolie', root });
+  return (COOLIE = list.length - 1);
 }
 
 // cart / auto rows drawn instanced (as the Ganga Path parked rows)

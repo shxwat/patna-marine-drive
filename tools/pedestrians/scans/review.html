@@ -1,0 +1,130 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Patna scan review</title>
+<style>
+  body { background: #181c20; color: #eee; font: 14px system-ui; height: 100dvh; display: flex; flex-direction: column; margin: 0; }
+  nav { display: flex; align-items: center; flex-wrap: wrap; gap: 14px; padding: 10px 14px; }
+  select, button { background: #2b333c; border: 1px solid #586472; border-radius: 4px; color: inherit; padding: 5px 9px; }
+  iframe { flex: 1; width: 100%; border: 0; }
+  output { margin-left: auto; }
+</style>
+<nav aria-label="Photogrammetry review">
+  <label>Scan <select id="actor">
+    <option value="0">HSR0015 · striped sweater</option>
+    <option value="1">HSR0023 · striped polo</option>
+    <option value="2" selected>HSR0028 · button-up shirt</option>
+    <option value="3">HSR0081 · patterned shirt</option>
+    <option value="4">HSR0112 · cardigan</option>
+  </select></label>
+  <label>Distance <select id="distance"><option>1</option><option selected>3</option><option>5</option><option>10</option></select> m</label>
+  <label>Light <select id="light"><option value="day">Daylight</option><option value="sunset">Sunset</option><option value="night">Night</option></select></label>
+  <label id="adult-actions" hidden>Action <select id="action">
+    <option value="idle">Idle</option><option value="walk" selected>Walk</option><option value="jog">Jog</option>
+    <option value="talk">Talk</option><option value="phone">Use phone</option>
+    <option value="sitG">Sit on ground</option><option value="serve">Serve a cup</option>
+  </select></label>
+  <button id="walk" type="button">Review walk</button>
+  <output id="status" role="status">Loading Collectorate promenade…</output>
+</nav>
+<iframe title="Photogrammetry subjects in Patna Simulation"></iframe>
+<script type="module">
+  import { setupPedestrianReview, setupScanReview, atDistance, stageSubjects, startWalk } from './scene.js';
+  const frame = document.querySelector('iframe');
+  const actor = document.querySelector('#actor'), distance = document.querySelector('#distance');
+  const light = document.querySelector('#light'), walk = document.querySelector('#walk');
+  const action = document.querySelector('#action'), status = document.querySelector('#status');
+  const adults = new URLSearchParams(location.search).get('npc') === 'adults';
+  const labels = ['Office clerk', 'Older vendor', 'Saree shopper', 'Shop worker', 'Traffic officer'];
+  if (adults) {
+    document.title = 'Patna adult pedestrian review';
+    document.querySelector('nav').setAttribute('aria-label', 'Patna adult pedestrian review');
+    actor.labels[0].firstChild.textContent = 'Person ';
+    frame.title = 'Patna adult pedestrians in the simulator';
+    document.querySelector('#adult-actions').hidden = false;
+    Array.from(actor.options).forEach((option, i) => { option.textContent = labels[i]; });
+  }
+  function makeSubjects() {
+    if (!adults) return setupScanReview(game);
+    const names = game.crowd.pool.templates.filter(tpl => tpl.adults).map(tpl => tpl.name);
+    if (names.length !== labels.length) throw new Error('The five adult review assets did not load.');
+    return setupPedestrianReview(game, names);
+  }
+  let game, subjects, ready, playing = false, last, startedAt;
+  const playLabel = adults ? 'Play action' : 'Review walk';
+  function resetPose() {
+    playing = false;
+    walk.textContent = playLabel;
+    subjects = makeSubjects();
+    update();
+  }
+
+  function playAction() {
+    const selected = subjects[Number(actor.value)];
+    const kind = adults ? action.value : 'walk';
+    if (kind === 'walk' || kind === 'jog') {
+      stageSubjects(game, subjects);
+      startWalk(game, subjects);
+      if (kind === 'jog') for (const person of subjects) person.v = 3.05;
+    } else {
+      stageSubjects(game, [selected]);
+      selected.act = kind;
+      selected.mode = kind === 'sitG' ? 'sit' : 'stand';
+    }
+    playing = true;
+    walk.textContent = 'Return to portrait';
+    last = startedAt = performance.now();
+  }
+  function update(dt = 1 / 60) {
+    const person = subjects[Number(actor.value)];
+    if (!playing) stageSubjects(game, [person]);
+    const view = atDistance(game, person, +distance.value, { dt, frameHead: adults && !playing });
+    status.textContent = view.lod + ' · ' + person.appearance;
+  }
+  function loop(now) {
+    if (ready && playing && now - last >= 15) {
+      update(Math.min(.035, (now - last) / 1000));
+      last = now;
+      const duration = adults && action.value === 'jog' ? 3900 : 6500;
+      if (now - startedAt > duration) resetPose();
+    }
+    requestAnimationFrame(loop);
+  }
+  function open() {
+    ready = false;
+    playing = false;
+    walk.disabled = true;
+    walk.textContent = playLabel;
+    status.textContent = 'Loading Collectorate promenade…';
+    const mode = adults ? 'adults' : 'scans';
+    frame.src = '../../../index.html?capture&live=0&q=high&warm=0&npc=' + mode + '&time=' + light.value;
+  }
+  frame.addEventListener('load', () => {
+    const start = performance.now();
+    const wait = setInterval(() => {
+      game = frame.contentWindow.__game;
+      if (!game && performance.now() - start < 120000) return;
+      clearInterval(wait);
+      if (!game) { status.textContent = 'The simulator did not initialise.'; return; }
+      try {
+        subjects = makeSubjects();
+        for (let i = 0; i < 45; i++) atDistance(game, subjects[+actor.value], +distance.value, { draw: false });
+        ready = true;
+        walk.disabled = false;
+        update();
+      } catch (err) { status.textContent = err.message; }
+    }, 180);
+  });
+  for (const control of [actor, action]) control.addEventListener('change', () => {
+    if (!ready) return;
+    if (adults && playing) resetPose();
+    else update();
+  });
+  distance.addEventListener('change', () => { if (ready) update(); });
+  light.addEventListener('change', open);
+  walk.addEventListener('click', () => {
+    if (playing) resetPose();
+    else playAction();
+  });
+  open();
+  requestAnimationFrame(loop);
+</script>

@@ -1,9 +1,13 @@
+import { NEAR_SCAN, FAR_SCAN } from '../pedestrians/scan-review.js';
+import { ScanContacts } from '../pedestrians/scan-contacts.js';
 import * as THREE from 'three';
 import * as SkeletonUtils from '../../lib/addons/SkeletonUtils.js';
 import { A } from '../core/assets.js';
 
 import { getBones, reach } from './rig.js';
 import { GroundReaction } from './reaction.js';
+import { gaitName } from '../pedestrians/gait.js';
+import { applyWardrobe, poseFace } from '../pedestrians/cast.js';
 import { FarCrowd } from './people-far.js';
 
 const Y = new THREE.Vector3(0, 1, 0);
@@ -15,6 +19,8 @@ const current = new THREE.Vector3(), target = new THREE.Vector3(), pole = new TH
 const q = new THREE.Quaternion(), pq = new THREE.Quaternion();
 const wristGoal = new THREE.Vector3(), fingers = new THREE.Vector3(), palm = new THREE.Vector3();
 const upper = new THREE.Vector3(), lower = new THREE.Vector3();
+const phoneAxis = new THREE.Vector3(), phoneSide = new THREE.Vector3(), phoneNormal = new THREE.Vector3();
+const phoneFrame = new THREE.Matrix4();
 const soleV = new THREE.Vector3(), want3 = new THREE.Vector3();
 const rootQ = new THREE.Quaternion(), rel = new THREE.Quaternion(), dev = new THREE.Quaternion(), dq = new THREE.Quaternion(), q2 = new THREE.Quaternion(), Zaxis = new THREE.Vector3(0, 0, 1);
 const want = new THREE.Vector3(), fwdV = new THREE.Vector3(), leftV = new THREE.Vector3();
@@ -46,10 +52,7 @@ function uprightSpine(bones, yaw, speed, lean = 0, weight = 1) {
 
 // Clip choice by speed. The sprint clip's own pace is ~5.2 m/s and the run's ~2.8 m/s: the switch sits between
 // the two (geometric mean), so neither plays at a cadence far from its own (a sprint at 3.6 m/s hung in the air).
-export function gaitFor(tpl, speed, gait = 'walk') {
-  if (speed > 3.85 && tpl.gaits.sprint) return 'sprint';
-  return speed > 2.55 && tpl.clips.run ? 'run' : tpl.gaits[gait] ? gait : 'walk';
-}
+export const gaitFor = gaitName;
 
 export function advanceGait(p, tpl, distance, speed, gait, scale = 1) {
   const name = gaitFor(tpl, speed, gait);
@@ -64,7 +67,8 @@ function soleOf(tpl) {
   if (soleCache.has(tpl)) return soleCache.get(tpl);
   let result = null;
   const mesh = []; tpl.root.traverse((o) => { if (o.isSkinnedMesh) mesh.push(o); });
-  const body = mesh.sort((a, b) => b.geometry.attributes.position.count - a.geometry.attributes.position.count)[0];
+  const body = mesh.find(o => o.material.name === 'NPC_Shoes')
+    || mesh.sort((a, b) => b.geometry.attributes.position.count - a.geometry.attributes.position.count)[0];
   if (body) {
     const name = (b) => b.name.replace(/^mixamorig\d*:?/, '').replace(/_\d+$/, '');
     const bones = body.skeleton.bones, pos = body.geometry.attributes.position;
@@ -112,12 +116,29 @@ export class Avatar {
     this.root = SkeletonUtils.clone(tpl.root);
     this.meshes = []; this.root.traverse((o) => { if (o.isMesh) this.meshes.push(o); });
     shareSkeleton(this.meshes);
+    this.wardrobe = this.meshes.find((mesh) => mesh.material.name === 'NPC_Wardrobe');
+    this.wardrobeBase = this.wardrobe?.material;
+    if (tpl.scan) {
+      this.scanNear = this.root.getObjectByName(NEAR_SCAN);
+      this.scanFar = this.root.getObjectByName(FAR_SCAN);
+      this.scanContacts = new ScanContacts(this.root);
+    }
+    if (tpl.adults) {
+      this.adultNear = this.meshes.filter(mesh => mesh.userData.crowdDetail === 1);
+      this.adultCompact = this.meshes.filter(mesh => mesh.userData.crowdDetail === 2);
+    }
+    this.face = this.meshes.find((mesh) => mesh.morphTargetDictionary?.Blink !== undefined);
     this.mixer = new THREE.AnimationMixer(this.root);
     this.act = {};
     this.act.idle = this.mixer.clipAction(tpl.clips.idle).play();
     this.w = { idle: 1 }; this.cur = 'idle';
     this.act.idle.setEffectiveWeight(1);
     this.bones = getBones(this.root);
+    if (tpl.adults && this.bones.Head) {
+      const invRest = this.bones.Head.getWorldQuaternion(new THREE.Quaternion()).invert();
+      this.headForward = new THREE.Vector3(0, 0, 1).applyQuaternion(invRest);
+    }
+    if (tpl.scan || tpl.adults) this.keyedPose = Object.values(this.bones).map(bone => [bone, bone.quaternion.clone()]);
     this.feet = ['Left', 'Right'].map((side) => ({
       thigh: this.bones[side + 'UpLeg'], shin: this.bones[side + 'Leg'], ankle: this.bones[side + 'Foot'],
       toe: this.bones[side + 'ToeBase'],
@@ -131,7 +152,23 @@ export class Avatar {
   dispose() {
     this.root.removeFromParent();
     this.mixer.stopAllAction(); this.mixer.uncacheRoot(this.root);
+    this.scanContacts?.dispose();
     for (const skeleton of new Set(this.meshes.map(m => m.skeleton).filter(Boolean))) skeleton.dispose();
+  }
+
+  alignAdultGaze(strength) {
+    // Correct systematic chin tuck from the source rigs while keeping the
+    // keyed glance, torso movement and the crowd's awareness yaw.
+    const head = this.bones.Head;
+    head.getWorldQuaternion(pq);
+    pole.copy(this.headForward).applyQuaternion(pq);
+    const pitch = Math.atan2(pole.y, Math.hypot(pole.x, pole.z));
+    const comfort = -0.035 + 0.027 * Math.sin(this.gt * 1.28 + this.seed);
+    const correction = THREE.MathUtils.clamp((pitch - comfort) * .84, -.29, .20) * strength;
+    pole.crossVectors(Y, pole).normalize();
+    q.setFromAxisAngle(pole, correction).multiply(pq);
+    head.parent.getWorldQuaternion(pq);
+    head.quaternion.copy(pq.invert().multiply(q));
   }
 
   handTo(side, point, influence = 1) {
@@ -309,6 +346,7 @@ export class Avatar {
     a.time = Math.min(t, c.duration * 0.97);
     if (this.hipSet) { this.bones.Hips.position.copy(this.hipFrom); this.hipSet = false; }
     this.mixer.update(0);
+    if (this.keyedPose) for (const [bone, pose] of this.keyedPose) pose.copy(bone.quaternion);
     this.pt = 0; this.fw = 0;
     for (const f of this.feet) { f.weight = 0; f.planted = false; f.ok = false; }
   }
@@ -316,6 +354,12 @@ export class Avatar {
   streetAction(kind, time) {
     const hand = this.bones.RightHand;
     if (!hand) return;
+    if (this.tpl.pedestrian && (kind === 'phone' || kind === 'phoneI' || kind === 'pace')) {
+      if (this.heldProp) this.heldProp.visible = false;
+      this.holdPhone();
+      return;
+    }
+    if (this.callPhone) this.callPhone.visible = false;
     const selfie = kind === 'selfie', serving = kind === 'serve';
     if (this.heldProp) this.heldProp.visible = selfie || serving;
     if (!selfie && !serving) return;
@@ -335,6 +379,25 @@ export class Avatar {
     target.multiplyScalar(this.root.scale.x).applyAxisAngle(Y,this.root.rotation.y).add(current);
     pole.set(-.42,-.91,-.11).applyAxisAngle(Y,this.root.rotation.y);
     reach(arm,hinge,hand,target,pole);
+  }
+
+  holdPhone() {
+    const b = this.bones;
+    const side = b.LeftHand.getWorldPosition(current).y > b.RightHand.getWorldPosition(target).y ? 'Left' : 'Right';
+    const hand = b[side + 'Hand'], middle = b[side + 'HandMiddle1'];
+    const index = b[side + 'HandIndex1'], pinky = b[side + 'HandPinky1'];
+    if (!middle || !index || !pinky) return;
+    const phone = this.callPhone ||= new THREE.Mesh(phoneGeo, phoneMat);
+    if (phone.parent !== hand) hand.add(phone);
+    hand.worldToLocal(middle.getWorldPosition(phone.position));
+    phoneAxis.copy(phone.position).normalize();
+    hand.worldToLocal(index.getWorldPosition(phoneSide));
+    phoneSide.sub(hand.worldToLocal(pinky.getWorldPosition(phoneNormal)));
+    phoneSide.addScaledVector(phoneAxis, -phoneAxis.dot(phoneSide)).normalize();
+    phoneNormal.crossVectors(phoneSide, phoneAxis).normalize();
+    phone.position.multiplyScalar(.7).addScaledVector(phoneNormal, side === 'Left' ? -.014 : .014);
+    phone.quaternion.setFromRotationMatrix(phoneFrame.makeBasis(phoneSide, phoneAxis, phoneNormal));
+    phone.visible = true;
   }
 
   // Bottom of a shoe now: the lowest of the sole points (rest-pose soles, in their foot/toe bone frames).
@@ -408,6 +471,12 @@ export class Avatar {
       const at = f.weight >= 0.03 ? target.copy(f.lock).sub(current).clampLength(0, 0.30).multiplyScalar(f.weight).add(current) : target.copy(current);
       const sole = this.soleY(i);
       f.rise = Math.max(0, sole - ry);
+      // The fitted scan rest poses contain small sole height differences that should
+      // disappear under body weight while keeping the mocap's swing clearance.
+      if (this.keyedPose) {
+        if (gait) f.rise *= 1 - THREE.MathUtils.smoothstep(f.weight, .58, .91);
+        else if (motion.standing) f.rise = 0;
+      }
       f.ground = this.footGround(f, at.x, at.z, groundAt);
       drop = Math.min(drop, f.ground - ry);
       if (contact > 0.5) lift = Math.min(lift, f.ground + f.rise - sole);
@@ -429,7 +498,8 @@ export class Avatar {
       const vertical = groundAt && this.sole && f.ground !== undefined;
       if (!vertical && f.weight < 0.03) return;
       f.ankle.getWorldPosition(current);
-      if (f.weight >= 0.03) target.copy(f.lock).sub(current).clampLength(0, 0.30).multiplyScalar(f.weight).add(current);
+      const hold = this.keyedPose && gait ? THREE.MathUtils.smoothstep(f.weight, 0, .96) : f.weight;
+      if (hold >= 0.03) target.copy(f.lock).sub(current).clampLength(0, 0.30).multiplyScalar(hold).add(current);
       else target.copy(current);
       if (vertical) target.y += f.ground + f.rise + (f.lift || 0) - this.soleY(i);
       else target.y = current.y + (f.lock.y - current.y) * f.weight;
@@ -540,7 +610,11 @@ export class Avatar {
   move(speed, dt, act = 'idle', gait = 'walk', head = 0, motion = {}) {
     const { groundAt, fighting = false, flinch = 0, lockFeet = true, idle = 'idle', tempo = 1 } = motion;
     this.gt = (this.gt || 0) + dt; this.tempo = tempo;
+    // On compressed clips the mixer skips constant keys. Restore the last keyed
+    // pose before solving again to keep IK and head offsets from accumulating.
+    if (this.keyedPose) for (const [bone, pose] of this.keyedPose) bone.quaternion.copy(pose);
     if (motion.down && this.tpl.clips[motion.down[0]]) {
+      if (this.callPhone) this.callPhone.visible = false;
       this.downPose(motion.down[0], motion.down[1], dt);
       if (motion.reaction) (this.reaction ||= new GroundReaction()).apply(this,dt,motion.groundAt,motion.reaction);
       return;
@@ -580,6 +654,8 @@ export class Avatar {
     }
     if (this.hipSet) { this.bones.Hips.position.copy(this.hipFrom); this.hipSet = false; }
     this.mixer.update(dt);
+    if (this.keyedPose) for (const [bone, pose] of this.keyedPose) pose.copy(bone.quaternion);
+    poseFace(this, motion, speed, act);
     if (motion.steady) this.steady(motion.steady * THREE.MathUtils.smoothstep(speed, 0.1, 0.7) * (1 - THREE.MathUtils.smoothstep(speed, 1.9, 2.5)) * (1 - this.fw), dt);
     if (motion.balance) {
       const { lean = 0, turn = 0 } = motion.balance;
@@ -604,6 +680,9 @@ export class Avatar {
         b.parent.getWorldQuaternion(pq);
         b.quaternion.copy(pq.invert().multiply(q));
       }
+    }
+    if (this.headForward && !fighting && flinch < .02 && (motion.standing || speed > .12)) {
+      this.alignAdultGaze(1 - THREE.MathUtils.smoothstep(speed, 1.7, 3.4));
     }
     // stance legs only while (nearly) standing: an approaching fighter runs normally
     const stance = this.fw * (1 - THREE.MathUtils.smoothstep(speed, 0.45, 1.3));
@@ -651,11 +730,12 @@ export class AvatarPool {
   constructor(scene, capacity = 90, { far = false } = {}) {
     this.scene = scene;
     this.capacity = capacity;
-    this.free = A.people.map(() => []);
+    this.templates = A.templates || A.people;   // live: districts may append templates after boot
+    this.free = this.templates.map(() => []);
     this.active = new Set();
     this.count = 0;
     this.nearPose = 18; this.midPose = 34;   // m: posed every frame / every 2nd frame / every 4th beyond
-    this.far = far && A.people.length ? new FarCrowd(scene, A.people, capacity) : null;
+    this.far = far && this.templates.length ? new FarCrowd(scene, this.templates, capacity) : null;
     this.farPose = 36; this.farPeople = new Set();
     this.lod = { tick: 0, slots: 0, m: new THREE.Matrix4(), frustum: new THREE.Frustum(), s: new THREE.Vector3(), sphere: new THREE.Sphere() };
     this._candidates = []; this._candPool = []; this._selected = new Set(); this._farSet = new Set();
@@ -703,7 +783,7 @@ export class AvatarPool {
       if (far.queue.length) far.bake(1.5);
       far.begin();
       for (const p of selected) {
-        if (p.pin || !far.ready(p.tpl) || p.flinch || p.fall || p.body || p.doPunch || p.mode === 'fight' || p.umbO > 0.02 || p.coverO > 0.02 || (p.av && (p.av.pt || p.av.fw > 0.01))) continue;
+        if (p.pin || p.flinch || p.fall || p.body || p.doPunch || p.mode === 'fight' || p.umbO > 0.02 || p.coverO > 0.02 || (p.av && (p.av.pt || p.av.fw > 0.01))) continue;
         const r = p.vat ? this.farPose - 3 : this.farPose;
         if ((p.x - fx) ** 2 + (p.z - fz) ** 2 > r * r && far.add(p, dt)) farSet.add(p);
       }
@@ -717,14 +797,15 @@ export class AvatarPool {
       if (selected.has(p) && !farSet.has(p)) continue;
       p.av.root.visible = false;
       p.av.root.removeFromParent();
-      this.free[p.tpl].push(p.av); p.av = null;
+      this.free[p.visualTpl ?? p.tpl].push(p.av); p.av = null;
       this.active.delete(p);
     }
     this._groundAt = groundAt;
     for (const p of selected) {
       if (farSet.has(p)) continue;
       if (!p.av) {
-        const available = this.free[p.tpl] ??= []; // Districts can register additional templates after boot.
+        const id = p.visualTpl ?? p.tpl;
+        const available = this.free[id] ??= []; // Districts can register additional templates after boot.
         let a = available.pop();
         if (!a) {
           if (this.count >= this.capacity) {
@@ -734,10 +815,13 @@ export class AvatarPool {
               this.count--;
             }
           }
-          a = new Avatar(A.people[p.tpl]); a.root.userData.noReflect = true; this.count++;
+          a = new Avatar(this.templates[id]); a.root.userData.noReflect = true; this.count++;
         }
         this.scene.add(a.root);
         p.av = a; a.root.visible = true; this.active.add(p);
+        applyWardrobe(a, p.palette);
+        a.gt = p.vt || 0;
+        if (a.face) a.face.morphTargetInfluences.fill(0);
         a.pt = 0; a.strike = null; a.hy = 0; a.cur = null; a.fw = 0;
         for (const f of a.feet) { f.weight = 0; f.planted = false; }
       }
@@ -748,6 +832,16 @@ export class AvatarPool {
       r.rotation.set(mocapFall ? 0 : -f * Math.PI / 2 * 0.96, p.yaw, 0, 'YXZ'); r.scale.setScalar(p.s);
       const d2 = (p.x - fx) ** 2 + (p.z - fz) ** 2;
       a.shadow(d2 < 19 ** 2);
+      if (a.scanNear) {
+        const near = d2 < (a.scanNear.visible ? 8.5 : 7.5) ** 2;
+        a.scanNear.visible = near;
+        a.scanFar.visible = !near;
+      }
+      if (a.adultNear) {
+        const detail = d2 < (a.adultNear[0].visible ? 8.5 : 7.5) ** 2;
+        for (const mesh of a.adultNear) mesh.visible = detail;
+        for (const mesh of a.adultCompact) mesh.visible = !detail;
+      }
       if (p.doPunch) { a.punch(p.doPunch); p.doPunch = 0; }
       p.poseTime = (p.poseTime || 0) + dt;
       lod.s.set(p.x, p.y + 0.9 * p.s, p.z);
@@ -775,9 +869,12 @@ export class AvatarPool {
       a.move(f > 0 ? 0 : p.animSpeed || 0, poseTime, f > 0 ? 'idle' : p.act || 'idle', p.gait, p.head, {
         phase: p.phase ?? p.ph, groundAt: levelAware ? this._boundGround : groundAt,
         lockFeet: d2 < 22 ** 2 && !down, onStep: d2 < 12 ** 2 && !down ? this.onStep : undefined, fighting: p.mode === 'fight', flinch: p.flinch, down,
-        idle: p.idle, tempo: p.tempo, heavy: p.heavy,
+        idle: p.idle, tempo: p.tempo, heavy: p.heavy, facePhase: p.ph,
+        standing: p.mode === 'stand' && /^(idle|idle2|talk|talkI|phoneI|phone|fold|agree|yes|no|headShake)$/.test(p.act || 'idle'),
+        alignFeet: Boolean(a.tpl.pedestrian) && d2 < 12 ** 2,
         reaction: f > 0 && d2 < 22 ** 2 ? {time:p.mode === 'getup' ? p.upT : p.downT, recovering:p.mode === 'getup',vx:p.kx,vz:p.kz} : null,
       });
+      if (a.scanContacts) a.scanContacts.update(a, p.y, d2 < 12 ** 2 && !down && !f ? groundAt : null);
       if (!down && !f && (p.umbO > 0.02 || p.coverO > 0.02)) weatherArms(a, p);
       a.posed = true;
     }

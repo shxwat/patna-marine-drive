@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { selectAppearance } from '../pedestrians/cast.js';
 import * as C from '../core/config.js';
 import { rng } from '../core/geo.js';
 import { A, wearHelmet } from '../core/assets.js';
@@ -21,8 +22,8 @@ const MEN = [0, 1, 3, 5, 6], WOMEN = [2, 4], TEEN = 7;   // AVATARS order in ass
 // The UAL male walk (and its tired walkF) is a 0.9 m/s stroll: played at a 1.2-1.6 m/s cruise its step rate
 // nearly doubled and the crowd shuffled. Anyone cruising faster than 1.2x their clip's own pace takes the mocap
 // walk2 (~1.4 m/s) instead; slow strollers (couples, families) keep the stroll at its natural cadence.
-function pacedGait(p) {
-  const tpl = A.people[p.tpl], base = p.gait0 ??= p.gait, own = tpl.gaits[base], clip = tpl.clips[base];
+function pacedGait(p, tpl) {
+  const base = p.gait0 ??= p.gait, own = tpl.gaits[base], clip = tpl.clips[base];
   p.gait = own && clip && tpl.gaits.walk2 && base !== 'walk2' && (p.v || 0) > own.stride * p.s / clip.duration * 1.2 ? 'walk2' : base;
 }
 const PERSONALITIES = [
@@ -180,9 +181,10 @@ export class Crowd {
 
   // per-person defaults (template, size, gait, idle tempo); the same random draws in the same order as before
   initPerson(p, world = this.world) {
-    this.clamp?.(p); p.tpl = p.tpl ?? ((R() * A.people.length) | 0); p.ph = R(); p.s = p.s || rr(0.94, 1.04); p.y = p.y ?? world.heightAt(p.x, p.z); p.look = p.look ?? p.yaw; p.act = p.act || 'idle'; p.gait = WOMEN.includes(p.tpl) || R() < 0.45 ? 'walk' : R() < 0.7 ? 'walk2' : 'walkF'; p.gait0 = undefined; p.head = 0;
+    this.clamp?.(p); p.tpl = p.tpl ?? ((R() * A.people.length) | 0); p.ph = R(); p.s = p.s || rr(0.94, 1.04); p.y = p.y ?? (this.layout ? this.layout.standY(p) : world.heightAt(p.x, p.z)); p.look = p.look ?? p.yaw; p.act = p.act || 'idle'; p.gait = WOMEN.includes(p.tpl) || R() < 0.45 ? 'walk' : R() < 0.7 ? 'walk2' : 'walkF'; p.gait0 = undefined; p.head = 0;
     // nobody idles in lockstep: two idle loops, each person at their own tempo
     p.idle = R() < 0.4 ? 'idle2' : 'idle'; p.tempo = rr(0.86, 1.14);
+    if (A.pedestrians?.length && p.tpl < A.castBase) selectAppearance(p, A.pedestrians, A.castBase, this.hashOf(p, 29));
   }
 
   buildRender(scene, quality, capacity) {
@@ -394,7 +396,9 @@ export class Crowd {
   hearHorn(x, y, z, time) {
     for (const p of this.people) {
       const d = Math.hypot(x-p.x,z-p.z);
-      if (d > 19 || Math.abs(p.y-y) > 2 || (p.listenAfter ?? 0) > time || !['stand','walk','follow','sit'].includes(p.mode)) continue;
+      if (d > 19 || Math.abs(p.y-y) > 2 || (p.listenAfter ?? 0) > time) continue;
+      if (p.cityWalk && p.mode === 'crossWait') p.timer = Math.max(p.timer, 1.5);
+      if (!['stand','walk','follow','sit','crossWait'].includes(p.mode)) continue;
       const personality = this.personality(p);
       p.listenAfter = time + personality[3];
       p.attention = {x,z,until:time+1.35+personality[2], respond:time+.12+(1-personality[2])*.43};
@@ -582,6 +586,7 @@ export class Crowd {
       }
       switch (p.mode) {
         case 'crossWait':
+          if (p.streetCrossing) { [dir, want] = this.layout.cityWalkers.updateCrossing(p, dt, t, traffic, parked, threats); break; }
           p.timer-=dt; p.head=Math.sin(t*2.3+p.z)*.82; dir=p.crossSide*Math.PI*-.5;
           if (p.timer<=0) {
             if (safeCrossing(p)) { p.mode='crossing'; p.crossSide*=-1; }
@@ -589,6 +594,7 @@ export class Crowd {
           }
           break;
         case 'crossing':
+          if (p.streetCrossing) { [dir, want] = this.layout.cityWalkers.updateCrossing(p, dt, t, traffic, parked, threats); break; }
           dir=Math.atan2(p.crossSide*9.85-p.x,p.crossing-p.z);
           want=1.85;
           if (p.crossSide*p.x>9.63) { p.mode='crossWait'; p.timer=rr(7,25); want=0; }
@@ -607,7 +613,7 @@ export class Crowd {
           const tg = p.path[0];
           if (!tg) { if (p.after) { p.zone = p.after; p.after = null; } this.decide(p); break; }
           const dx = tg.x - p.x, dz = tg.z - p.z, d = Math.hypot(dx, dz);
-          if (d < 0.5) { p.path.shift(); break; }
+          if (d < 0.5) { if (p.cityWalk) this.layout.cityWalkers.reach(p, tg); p.path.shift(); break; }
           dir = Math.atan2(dx, dz); want = Math.min(p.v, d * 1.5 + 0.4);
           break;
         }
@@ -740,7 +746,7 @@ export class Crowd {
       } else if (p.mode === 'stand' || p.mode === 'sit' || p.mode === 'follow' || p.mode === 'watch') {
         if (player && Math.abs(player.z - p.z) < 7 && Math.hypot(player.x - p.x, player.z - p.z) < 6) p.head = Math.max(-1.1, Math.min(1.1, ang(Math.atan2(player.x - p.x, player.z - p.z) - p.yaw)));
         else if (!p.G && R() < dt * 0.3) p.head = R() < 0.5 ? 0 : rr(-0.9, 0.9);
-      } else if (p.mode !== 'crossWait') p.head = 0;
+      } else if (p.mode !== 'crossWait' && !(p.mode === 'crossing' && p.streetCrossing)) p.head = 0;
       const pad = Math.max(0.37, 0.46 * p.s);
       let walls = null;
       const getWalls = () => walls || (walls = W.near(p.z));
@@ -825,14 +831,22 @@ export class Crowd {
         p.spd *= 0.28;
         if (p.mode === 'sit') { p.mode = 'stand'; p.act = 'idle'; p.timer = 2; }
       }
-      if ((p.x !== beforeX || p.z !== beforeZ) && p.mode !== 'sit') p.y = W.heightAt(p.x, p.z, p.zone === 'road' || this.layout ? p.y : undefined);
+      if ((p.x !== beforeX || p.z !== beforeZ) && p.mode !== 'sit') p.y = this.layout ? this.layout.standY(p) : W.heightAt(p.x, p.z, p.zone === 'road' ? p.y : undefined);
       const forward = Math.sin(p.yaw) * (p.x - beforeX) + Math.cos(p.yaw) * (p.z - beforeZ);
       const distance = normalMove ? Math.min(Math.max(0, forward), Math.hypot(stepX, stepZ)) : 0;
       p.animSpeed = distance / Math.max(dt, 0.001);
-      if (distance > 0) { pacedGait(p); advanceGait(p, A.people[p.tpl], distance, p.animSpeed, p.gait, p.s); }
+      if (distance > 0) {
+        const template = this.pool.templates[p.visualTpl ?? p.tpl];
+        pacedGait(p, template);
+        advanceGait(p, template, distance, p.animSpeed, p.gait, p.s);
+      }
     }
     const load = this.quality.budget || 0;
-    this.pool.limit = Math.max(20,this.pool.capacity - load*9);
+    this.pool.limit = Math.max(20, this.pool.capacity - load * 9);
+    this.pool.nearPose = 18 - load * 2;
+    this.pool.midPose = 34 - load * 3;
+    this.pool.farPose = 36 - load * 3;
+    this.pool.budgetMs = 4 - load * .65;
     const nearRange = this.quality.ultra ? 69 : this.quality.high ? 52 - load*6 : this.quality.low ? 25 : 40 - load*5;
     const activeRange = camera.position.y > 32 ? 0 : nearRange;
     const dir = camera.getWorldDirection(this._dir ||= new THREE.Vector3());
@@ -845,7 +859,7 @@ export class Crowd {
       const dx = p.x - cx, dz = p.z - cz;
       return Math.abs(p.x - focus.x) < 220 && Math.abs(p.z - focus.z) < 230
         && (Math.abs(dx) + Math.abs(dz) < 9 || dx * dir.x + dz * dir.z > Math.hypot(dx, dz) * flat * 0.20);
-    }, W.heightAt, !!this.layout, camera);
+    }, this.layout ? W.walkAt || W.heightAt : W.heightAt, !!this.layout, camera);
     if (this.helmeted?.size) this.syncHelmets();
     for (const p of contacts) {
       const hand = p.av?.hand()?.getWorldPosition(this._fist ||= new THREE.Vector3());
@@ -939,6 +953,7 @@ export class Crowd {
     p.mode = 'walk'; p.path = this.leavePath(p, cx, cz); p.after = null; p.chat = false; p.act = 'idle'; p.phone = 0;
   }
   leavePath(p, cx, cz) {
+    if (p.cityWalk) return this.layout.cityWalkers.exitRoute(p, cx, cz);
     let dx, dz;
     if (this.layout) { const y = this.layout.roadYaw(this.layout.F.near(p.x, p.z, p.fi ?? -1, {}).s); dx = Math.sin(y); dz = Math.cos(y); }
     else { dx = 0; dz = 1; }
@@ -958,7 +973,12 @@ export class Crowd {
     return best;
   }
   envDecide(p, go, stand) {
-    if (p.leaving) { go(p.path.length ? p.path : this.leavePath(p, this._cx ?? p.x, this._cz ?? p.z)); return true; }
+    if (p.leaving) {
+      const path = p.path.length ? p.path : this.leavePath(p, this._cx ?? p.x, this._cz ?? p.z);
+      if (path.length) go(path);
+      else stand(.8, 1.8);
+      return true;
+    }
     const s = p.shelter; if (!s) return false;
     const jx = (this.hashOf(p, 3) - 0.5) * 2 * s.r, jz = (this.hashOf(p, 5) - 0.5) * 2 * s.r;
     const tx = s.along ? s.x + jx * 0.25 : s.x + jx, tz = s.z + jz;

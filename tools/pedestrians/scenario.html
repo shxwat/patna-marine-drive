@@ -1,0 +1,34 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Patna pedestrian test scene</title>
+<style>
+  body{margin:0;background:#181c20;color:#fff;font:14px system-ui;display:flex;height:100dvh;flex-direction:column}
+  nav{display:flex;align-items:center;gap:12px;padding:10px 14px}
+  a{color:#e3d2ab} iframe{border:0;width:100%;flex:1} #status{margin-left:auto}
+</style>
+<nav aria-label="Pedestrian test locations">
+  <a href="?site=gandhi">Gandhi Maidan on foot</a>
+  <a href="?site=ganga">Ganga Path behind the wheel</a>
+  <span id="status" role="status">Loading simulator…</span>
+</nav>
+<iframe title="Patna Simulation"></iframe>
+<script type="module">
+  import { runScenario } from './scenario.js';
+  const selected = new URLSearchParams(location.search).get('site');
+  const site = selected === 'ganga' ? selected : 'gandhi';
+  const frame = document.querySelector('iframe');
+  frame.src = '../../?autostart&debug&live=0&time=day&q=high&car=Fortuner' + (site === 'ganga' ? '&start=drive' : '');
+  const status = document.querySelector('#status');
+  const start = performance.now();
+  const watch = setInterval(() => {
+    const game = frame.contentWindow.__game;
+    if (!game && performance.now() - start < 120000) return;
+    clearInterval(watch);
+    if (!game) { status.textContent = 'Simulator did not initialise.'; return; }
+    try {
+      runScenario(game, site);
+      frame.contentWindow.focus();
+      status.textContent = site === 'gandhi' ? 'WASD to walk · mouse to look' : 'WASD to drive · H to sound the horn';
+    } catch (error) { status.textContent = error.message; }
+  }, 200);
+</script>

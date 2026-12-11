@@ -1,0 +1,57 @@
+[
+  {
+    "id": "hsr-0015",
+    "pose": "HSR0015-Body-023",
+    "neck": 1.46,
+    "role": "everyday",
+    "gender": 0,
+    "palettes": [
+      null
+    ],
+    "card": 4
+  },
+  {
+    "id": "hsr-0023",
+    "pose": "HSR0023-Body-042",
+    "neck": 1.43,
+    "role": "elder",
+    "gender": 1,
+    "palettes": [
+      null
+    ],
+    "card": 5
+  },
+  {
+    "id": "hsr-0028",
+    "pose": "HSR0028-Body-058",
+    "neck": 1.409,
+    "role": "office",
+    "gender": 0,
+    "palettes": [
+      null
+    ],
+    "card": 4
+  },
+  {
+    "id": "hsr-0081",
+    "pose": "HSR0081-Body-020",
+    "neck": 1.48,
+    "role": "everyday",
+    "gender": 0,
+    "palettes": [
+      null
+    ],
+    "card": 4
+  },
+  {
+    "id": "hsr-0112",
+    "pose": "HSR0112-Body-036",
+    "neck": 1.43,
+    "role": "elder",
+    "gender": 0,
+    "palettes": [
+      null
+    ],
+    "card": 2
+  }
+]
