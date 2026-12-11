@@ -33,7 +33,7 @@ try {
             return len?[p[0]+offset*(b[1]-a[1])/len,p[1]-offset*(b[0]-a[0])/len]:p;
           });
           if(results.length===0)pts.unshift([actor.x,actor.z]);
-          let bypass=null, noPass=0, reverseTicks=0, lastRecovery=-500, sideTicks=0, stepSide=-1;
+          let bypass=null, around=null, noPass=0, reverseTicks=0, lastRecovery=-500, sideTicks=0, stepSide=-1;
           let i=1, closest=Infinity, stuck=0, ticks=0, last=performance.now(), maxError=0;
           const intervals=[],calls=[];
           while(i<pts.length && stuck<2400 && ticks<600000){
@@ -93,9 +93,32 @@ try {
             }else{
               // on foot, a car that stopped across the path (or a stall) is walked round, as a player would:
               // step to one side for a moment, then head for the route again (alternating sides)
-              if(stuck>90 && ticks-lastRecovery>200){sideTicks=80;lastRecovery=ticks;stepSide=-stepSide}
-              let walkYaw=yaw;
-              if(sideTicks>0){walkYaw=yaw+stepSide*Math.PI/2;sideTicks--}
+              // a car waiting for the player (it yields to people in front of it) is walked round its far
+              // corner, as a player would, instead of stepping out and straight back in front of it
+              if(around && (ticks>around.until || !(around.car.active || around.car.parked)))around=null;
+              if(around){
+                const c=around.car, R=Math.hypot(c.dims?.L||4.6,c.dims?.W||2)/2+.9;
+                const tl=Math.hypot(tx-c.x,tz-c.z)||1, ux=(tx-c.x)/tl, uz=(tz-c.z)/tl;
+                const along=(actor.x-c.x)*ux+(actor.z-c.z)*uz;
+                if(along>R*.6)around=null;
+                else{const gx=c.x+ux*(along<0?0:R)+uz*around.side*R,gz=c.z+uz*(along<0?0:R)-ux*around.side*R;aimX=gx-actor.x;aimZ=gz-actor.z}
+              }
+              if(!around && stuck>60){
+                const cars=[...g.traffic.near(actor.x,actor.z,6),...(g.world.parked||[]).filter(p=>p.parked&&Math.hypot(p.x-actor.x,p.z-actor.z)<6)];
+                let best=null,bd=Infinity;
+                for(const c of cars){const d=Math.hypot(c.x-actor.x,c.z-actor.z)-Math.hypot(c.dims?.L||4.6,c.dims?.W||2)/2;if(d<1.2&&d<bd){bd=d;best=c}}
+                if(best){
+                  const R=Math.hypot(best.dims?.L||4.6,best.dims?.W||2)/2+.9, tl=Math.hypot(tx-best.x,tz-best.z)||1, ux=(tx-best.x)/tl, uz=(tz-best.z)/tl;
+                  const mine=Math.sign((actor.x-best.x)*uz-(actor.z-best.z)*ux)||1;
+                  const clear=sd=>!g.world.bounds(best.x+uz*sd*R,best.z-ux*sd*R,.3,true,actor.x,actor.y);
+                  const side=clear(mine)?mine:clear(-mine)?-mine:(stepSide=-stepSide);
+                  around={car:best,side,until:ticks+600};stuck=0;closest=Infinity;
+                }
+              }
+              const yawAim=Math.atan2(aimX,aimZ);
+              if(!around && stuck>90 && ticks-lastRecovery>200){sideTicks=80;lastRecovery=ticks;stepSide=-stepSide}
+              let walkYaw=yawAim;
+              if(sideTicks>0 && !around){walkYaw=yawAim+stepSide*Math.PI/2;sideTicks--}
               g.camS.yaw=walkYaw;g.camS.uYaw=0;keys.push('KeyW')
             }
             const draw=!fast || ticks%24===0;
@@ -110,7 +133,7 @@ try {
           }
           const completed=i===pts.length;
           const row={leg,completed,node:i,total:pts.length,ticks,maxError,
-            target:route[i],obstacles:!completed && driving?g.traffic.near(actor.x,actor.z,16).map(o=>[o.variant,o.x,o.z,o.speed,o.lane,o.leadKind,o.lead?.variant,o.gap,o.stopT,o.lead?.x,o.lead?.z,g.traffic.paths[o.lane]?.name]):[],
+            target:route[i],obstacles:!completed?g.traffic.near(actor.x,actor.z,16).map(o=>[o.variant,o.x,o.z,o.speed,o.lane,o.leadKind,o.lead?.variant,o.gap,o.stopT,o.lead?.x,o.lead?.z,g.traffic.paths[o.lane]?.name]):[],
             deckContact:!completed?g.world.deckBounds?.(actor.x,actor.z,1,actor.y):undefined,position:[actor.x,actor.y,actor.z],speed:actor.speed,
             contact:g.world.bounds(actor.x,actor.z,driving?1:.3,!driving,actor.x,actor.y),
             impactVehicle:actor.impactVehicle?.variant,hit:actor.impactContact,impact:actor.impact,yaw:actor.yaw,offRoad:g.world.offRoad(actor.x,actor.z),people:g.crowd.people.length,rain:g.ENV.rain};
