@@ -118,17 +118,41 @@ export function cityStreetActivity(world) {
     // Packed streets retain source way order. Follow that order and stay left of the centreline.
     appendRuns(routes, pieces, name, speed, [1.55]);
   }
+  // Every other main street (trunk, primary, secondary) carries borrowed local traffic too, both ways (the bake has
+  // no oneway tags; Patna's main streets are two-way), on the left half of its real carriageway. Without these the
+  // city off the named corridors had no moving traffic at all.
+  const named = new Set(footways), groups = new Map();
+  for (const street of world.streets) {
+    if (street.br || street.cls > 2 || street.pts.length < 2 || named.has(street)) continue;
+    if (Bailey.test(street.name || '')) continue;
+    const [first, last] = [street.pts[0], street.pts.at(-1)];
+    if (pointKey(first) === pointKey(last)) continue;
+    const key = street.cls + '|' + (street.name || '');
+    if (!groups.has(key)) groups.set(key, { cls: street.cls, name: street.name || '', width: [], fwd: [], back: [] });
+    const g = groups.get(key), points = street.pts.map(([x, z]) => [x, z, world.terrainAt(x, z) + 0.045]);
+    g.width.push(streetWidth(street));
+    g.fwd.push({ ends: [first, last], points });
+    g.back.push({ ends: [last, first], points: points.slice().reverse() });
+  }
+  for (const g of groups.values()) {
+    const width = g.width.reduce((a, b) => a + b, 0) / g.width.length;
+    const offset = Math.min(2.6, Math.max(1.2, width / 4)), speed = [8.5, 7.2, 6.2][g.cls];
+    const label = g.name || ['City arterial', 'City street', 'City street'][g.cls];
+    appendRuns(routes, g.fwd, label, speed, [offset]);
+    appendRuns(routes, g.back, label, speed, [offset]);
+  }
   return { routes, footways };
 }
+const Bailey = /^Bailey Road/i;
 
 const MIX = ['bike', 'auto', 'bike', 'hatch', 'auto', 'bike', 'sedan', 'bike', 'hatch'];
 const COMPACT = /^(Swift|Baleno|Alto|Creta|Brezza)$/;
-const REACH = 105, BEHIND = 135, AHEAD = 145;
+const REACH = 170, BEHIND = 150, AHEAD = 200;
 
 // Borrow from the existing simulations and render batches only while the player is on this corridor.
 export function localStreetTraffic(traffic, W, routes, firstLane) {
   const index = new SpatialGrid(110), nearby = new Set(), borrowed = new Map(), windows = new Map();
-  const R = rng(19241), cap = traffic.quality.low ? 24 : 50;
+  const R = rng(19241), cap = traffic.quality.low ? 30 : 72;
   for (let i = 0; i < routes.length; i++) {
     const lane = routes[i], id = firstLane + i;
     for (let j = 0; j < lane.n; j += 40) index.addBox(lane.x[j], lane.z[j], lane.x[j], lane.z[j], id);
@@ -269,9 +293,12 @@ export function streetCrowdLayout(W, roads, quality, stalls) {
     grid.addBox(x, z, x, z, { x, z, dx: st.dx, dz: st.dz,
       yaw: Math.atan2(-st.dz * st.side, st.dx * st.side), vendor: true });
   }
+  // A slot offset from one street's kerb can land on the asphalt of another (a parallel service road, a junction
+  // mouth, a road whose drawn width differs): the drawn street surface says which it is (footpath or carriageway).
+  const onCarriageway = (x, z) => { const lift = W.streetTiles?.liftAt?.(x, z); return lift != null && lift < .1; };
   const clear = (x, z) => {
     const y = W.terrainAt(x, z);
-    return !W.trafficSurfaceAt(x, z, y, .25) && !W.containsBuilding?.(x, z, .55) && !W.bounds(x, z, .45, true, x, y);
+    return !onCarriageway(x, z) && !W.trafficSurfaceAt(x, z, y, .25) && !W.containsBuilding?.(x, z, .55) && !W.bounds(x, z, .45, true, x, y);
   };
   let next = 0;
   const layout = {
