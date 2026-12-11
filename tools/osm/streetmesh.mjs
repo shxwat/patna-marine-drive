@@ -31,6 +31,8 @@ function read(name) {
   if(unified && name==='streets.json'){
     Object.assign(dataset.s,JSON.parse(fs.readFileSync(path.join(OSM,'city/street-replacements.json'))));
     dataset.s.push(...JSON.parse(fs.readFileSync(path.join(OSM,'city/extra-streets.json'))));
+    const added=path.join(OSM,'city/osm-additions.json');
+    if(fs.existsSync(added))dataset.s.push(...JSON.parse(fs.readFileSync(added)).streets);
   }
   return dataset;
 }

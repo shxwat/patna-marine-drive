@@ -22,6 +22,7 @@ def ring(flat):
 streets = json.load(open(A('streets.json')))['s']
 for k, row in json.load(open(A('city/street-replacements.json'))).items(): streets[int(k)] = row
 streets += json.load(open(A('city/extra-streets.json')))
+if os.path.exists(A('city/osm-additions.json')): streets += json.load(open(A('city/osm-additions.json')))['streets']
 
 ways = json.load(open(A('city/source-audit.json')))['ways']
 G = 25.0; grid = collections.defaultdict(list)

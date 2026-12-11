@@ -67,6 +67,11 @@ export function deckNearest(d, x, z) {
 // join bridge pieces that continue each other into chains
 function chains(list) {
   const pcs = list.map((b, k) => ({ k, b, p: poly(b.p), used: false })).filter((q) => q.b.k === 'road' && q.p.length > 1);
+  const span = (pts) => { let s = 0; for (let i = 1; i < pts.length; i++) s += Math.hypot(pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1]); return s; };
+  for (const q of pcs) q.len = span(q.p);
+  // OSM splits a flyover where its layer tag changes (the Bailey Road Flyover: 123 m at layer 1, then 158 m at layer
+  // 2). Pieces that meet node to node are one deck whatever their layers; only the long river bridges keep apart.
+  const sameDeck = (q, r) => q.b.layer === r.b.layer || (q.len < 1000 && r.len < 1000 && q.b.ends && r.b.ends);
   const near = (a, b, previous, next) => {
     if (!previous || !next) return Math.hypot(a[0]-b[0],a[1]-b[1])<.35;
     return previous===next;
@@ -81,7 +86,7 @@ function chains(list) {
       grown = false;
       for (const r of pcs) {
         if (r.used) continue;
-        if(r.b.layer!==q.b.layer || r.b.foot || q.b.foot)continue;
+        if(!sameDeck(q, r) || r.b.foot || q.b.foot)continue;
         const nodes=r.b.ends||[];
         const cands = r.b.oneway ? [[r.p,nodes]] : [[r.p,nodes],[r.p.slice().reverse(),nodes.slice().reverse()]];
         for (const [rp,re] of cands) {
@@ -158,7 +163,19 @@ export function buildRealBridges({ osm, index, cws, terrain, land, quality = {},
     return !!r && r.u < PARAPET + pad && r.u > -r.c.gap[r.i] - 1;
   };
   // ---------------------------------------------------------------- decks
-  const raw = chains(osm.bridges);
+  // The city bake marked both ends of every bridge way 'ground'. An end that only meets other deck pieces (no street
+  // vertex there) is a joint in the deck, not a landing: forcing it to the ground dipped flyovers to the road mid-span.
+  const streetAt = new Set();
+  for (const s of streets || []) if (!s.br) for (const [x, z] of s.pts) streetAt.add(Math.round(x) + ',' + Math.round(z));
+  const nearStreet = ([x, z]) => { for (let a = -1; a <= 1; a++) for (let b = -1; b <= 1; b++) if (streetAt.has((Math.round(x) + a) + ',' + (Math.round(z) + b))) return true; return false; };
+  const deckNodes = new Map();
+  for (const b of osm.bridges) if (b.k === 'road' && !b.foot) for (const n of b.nodes || []) deckNodes.set(n, (deckNodes.get(n) || 0) + 1);
+  const bridgeList = osm.bridges.map((b) => {
+    if (b.k !== 'road' || b.foot || !b.atGrade || !b.ends) return b;
+    const pts = poly(b.p), atGrade = b.atGrade.map((g, e) => g === 'ground' && deckNodes.get(b.ends[e]) > 1 && !nearStreet(e ? pts.at(-1) : pts[0]) ? null : g);
+    return atGrade.some((g, e) => g !== b.atGrade[e]) ? { ...b, atGrade } : b;
+  });
+  const raw = chains(bridgeList);
   const decks = [], carriagewayNodes = new Set();
   const eb = cws[0];
   const ebS = (x, z) => { const r = index.query(x, z, 60, 0, {}); return r ? eb.s[r.i] : null; };
@@ -191,6 +208,9 @@ export function buildRealBridges({ osm, index, cws, terrain, land, quality = {},
     // At 6 a deck was 24 m wide and swallowed the slip ramps that run beside it at Didarganj.
     const lanes = /Kacchi|Bidupur/i.test(ch.name || '') && ch.oneway && ch.lanes > 3 ? Math.ceil(ch.lanes / 2) : ch.lanes;
     const d = { foot:ch.foot, raised:ch.raised, slip, p, kind, name: ch.name, layer: ch.layer, lanes, oneway: ch.oneway, open, members: ch.members, ids:ch.ids, nodes:ch.nodes, ends:ch.ends, grade:ch.grade, br: 1, ow: ch.oneway ? 1 : 0, id: 'osm-bridge-' + ch.members.join('-') };
+    // the Kacchi Dargah-Bidupur bridge is a river bridge like the two over the Ganga Path: over the water its deck stands
+    // at the Gandhi Setu's height (navigation clearance on National Waterway 1), not 7.5 m over the riverbed
+    d.river = kind === 'fly' && !ch.foot && /Kacchi|Bidupur/i.test(ch.name || '') && len > 1200;
     d.hwV = ch.foot ? Math.max(.8,ch.width/2) : Math.max(1, lanes) * 1.75 + (ch.oneway ? 1.75 : 2.25);
     decks.push(d);
   }
@@ -240,8 +260,53 @@ export function buildRealBridges({ osm, index, cws, terrain, land, quality = {},
     }
     return (d.kind==='jp'||d.kind==='gs')&&d.p.length>250?raised():null;
   };
+  // Two decks that cross without sharing a node must stack with a 5.5 m clearance (IRC SP:90) under the upper
+  // deck's slab. The upper one is whichever can stand higher at the crossing within its grades. That is not always
+  // the OSM layer: the Bailey Road Flyover (layer 2) comes down to grade 50 m past Atal Path (layer 1) and merges
+  // with an at-grade slip there, so it cannot pass 13 m above it. Wikipedia describes the Bailey Road elevated
+  // section as running "from Bihar Museum to Atal Path", which agrees with OSM's topology but not with the layer tag.
+  // The lower deck is capped beneath the upper; if it cannot go low enough, the upper rises as far as its own
+  // ends allow. Over the crossing the upper deck is a solid slab (d.overDeck), with no box girder below it.
+  function separateCrossings(list) {
+    const SEP = 5.5 + 1.0 + 1.6;     // clearance + slab depth + room the vertical curves take back
+    const box = d => { let a = 1e9, b = -1e9, c = 1e9, e = -1e9; for (const [x, z] of d.p) { a = Math.min(a, x); b = Math.max(b, x); c = Math.min(c, z); e = Math.max(e, z); } return [a, b, c, e]; };
+    const B = list.map(box), at = (d, s) => { const i = Math.min(d.p.length - 2, Math.max(0, d.s.findIndex(v => v > s) - 1)); const t = (s - d.s[i]) / ((d.s[i + 1] - d.s[i]) || 1); return d.y[i] + (d.y[i + 1] - d.y[i]) * clamp(t, 0, 1); };
+    const hits = [];
+    for (let a = 0; a < list.length; a++) for (let b = a + 1; b < list.length; b++) {
+      const A = list[a], C = list[b], ba = B[a], bb = B[b];
+      if (ba[1] < bb[0] || bb[1] < ba[0] || ba[3] < bb[2] || bb[3] < ba[2]) continue;
+      const shared = new Set(A.nodes || []); if ([...(C.nodes || [])].some(n => shared.has(n))) continue;
+      for (let i = 0; i + 1 < A.p.length; i++) for (let j = 0; j + 1 < C.p.length; j++) {
+        const [ax, az] = A.p[i], [bx, bz] = A.p[i + 1], [cx, cz] = C.p[j], [dx, dz] = C.p[j + 1];
+        const rx = bx - ax, rz = bz - az, qx = dx - cx, qz = dz - cz, den = rx * qz - rz * qx;
+        if (Math.abs(den) < 1e-9) continue;
+        const t = ((cx - ax) * qz - (cz - az) * qx) / den, u = ((cx - ax) * rz - (cz - az) * rx) / den;
+        if (t < 0 || t > 1 || u < 0 || u > 1) continue;
+        hits.push([A, A.s[i] + (A.s[i + 1] - A.s[i]) * t, C, C.s[j] + (C.s[j + 1] - C.s[j]) * u, ax + rx * t, az + rz * t]);
+      }
+    }
+    for (const [A, sa, C, sc, x, z] of hits) {
+      const ya = at(A, sa), yc = at(C, sc);
+      if (Math.abs(ya - yc) >= SEP) continue;
+      const [U, su, L, sl] = ya >= yc ? [A, sa, C, sc] : [C, sc, A, sa];
+      const g = tAt(x, z), cap = Math.max(g, at(U, su) - SEP);
+      for (let i = 0; i < L.p.length; i++) L.y[i] = Math.max(tAt(...L.p[i]), Math.min(L.y[i], cap + L.G * Math.abs(L.s[i] - sl)));
+      const need = at(L, sl) + SEP;
+      // a short interchange ramp may steepen to 7.5% to clear the deck it crosses (urban flyover ramps in India run
+      // 1 in 15 to 1 in 30); the extra grade is spent only on this deck
+      let G = U.G;
+      for (const [e, dist] of [[U.e[0], su], [U.e[1], U.len - su]]) if (e !== null && dist > 1) G = Math.max(G, Math.min(0.075, (need - e) / dist));
+      for (let i = 0; i < U.p.length; i++) {
+        let v = Math.max(U.y[i], need - G * Math.abs(U.s[i] - su));
+        if (U.e[0] !== null) v = Math.min(v, U.e[0] + G * U.s[i]);
+        if (U.e[1] !== null) v = Math.min(v, U.e[1] + G * (U.len - U.s[i]));
+        U.y[i] = v;
+      }
+      (U.overDeck ||= []).push(su);
+    }
+  }
   for (const d of decks) {
-    const n = d.p.length, y = new Float64Array(n), G = d.kind === 'jp' || d.kind === 'gs' ? 0.04 : 0.06;
+    const n = d.p.length, y = new Float64Array(n), G = d.kind === 'jp' || d.kind === 'gs' || d.river ? 0.04 : 0.06;
     if (d.foot && d.raised?.some(Boolean)){
       const end=(e)=>tAt(...(e?d.p.at(-1):d.p[0]))+(d.raised[e]?FLY:0);
       const a=end(0),b=end(1);
@@ -253,6 +318,7 @@ export function buildRealBridges({ osm, index, cws, terrain, land, quality = {},
       const [x, z] = d.p[i];
       let t = d.kind === 'jp' ? JP_H : d.kind === 'gs' ? GS_H : tAt(x, z) + (d.layer >= 2 ? 9 : FLY);
       if (overGP(x, z, 4)) t = Math.max(t, d.kind === 'jp' ? JP_H : CROSS);
+      if (d.river && (water(x, z) || land.classAt(x, z) === 1 || land.classAt(x, z) === 2)) t = Math.max(t, GS_H);
       y[i] = t;
     }
     // humps over the Ganga Path get approach grades
@@ -263,6 +329,12 @@ export function buildRealBridges({ osm, index, cws, terrain, land, quality = {},
       if (e0 !== null) y[i] = clamp(y[i], e0 - G * d.s[i], e0 + G * d.s[i]);
       if (e1 !== null) y[i] = clamp(y[i], e1 - G * (d.len - d.s[i]), e1 + G * (d.len - d.s[i]));
     }
+    d.y = y; d.G = G; d.e = [e0, e1];
+  }
+  separateCrossings(decks.filter(d => !d.foot && !d.slip && d.G));
+  for (const d of decks) {
+    if (!d.G) continue;
+    const n = d.p.length, y = d.y;
     // vertical curves
     for (let pass = 0; pass < 2; pass++) {
       const src = Float64Array.from(y);
@@ -467,7 +539,13 @@ export function buildRealBridges({ osm, index, cws, terrain, land, quality = {},
           C.quad(at(a, sg * u0, v0), at(b, sg * u0, v0), at(b, sg * u1, v1), at(a, sg * u1, v1), [a.lx * nu * sg, nv, a.lz * nu * sg], uv, k === 3 ? cDark : cBar);   // [rx-road] uv: grimy base
         }
       }
-      // slab underside
+      // slab underside; over another deck a solid 1 m slab with no girder below (separateCrossings)
+      const overD = d.overDeck && d.overDeck.some(s => Math.abs(sm - s) < 16);
+      if (overD) {
+        for (const sg of [-1, 1]) C.quad(at(a, sg * hw, -0.62), at(b, sg * hw, -0.62), at(b, sg * hw, -1.0), at(a, sg * hw, -1.0), latN(a, sg), null, cSlab);
+        C.quad(at(a, -hw, -1.0), at(a, hw, -1.0), at(b, hw, -1.0), at(b, -hw, -1.0), DOWN, null, cSlab);
+        continue;
+      }
       C.quad(at(a, -hw, -0.62), at(a, hw, -0.62), at(b, hw, -0.62), at(b, -hw, -0.62), DOWN, null, cSlab);
       // below the slab: ramp walls near the ground, a box girder on the approaches, nothing under a steel truss
       const ga = tAt(a.x, a.z), gb = tAt(b.x, b.z), clear = Math.min(a.y - ga, b.y - gb);
@@ -488,6 +566,7 @@ export function buildRealBridges({ osm, index, cws, terrain, land, quality = {},
       const f = F[i]; if (f.s < next) continue;
       next = f.s + span;
       if (truss && f.s > truss[0] - 8 && f.s < truss[1] + 8) continue;
+      if (d.overDeck && d.overDeck.some(s => Math.abs(f.s - s) < 18)) continue;   // the deck below is in the way
       const g = tAt(f.x, f.z), top = f.y - (d.kind === 'jp' ? 2.4 : 2.2);
       if (top - g < 2.2) continue;
       const capWidth = hw * (d.kind === 'gs' ? 0.95 : 0.82);

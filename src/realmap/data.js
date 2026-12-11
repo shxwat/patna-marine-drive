@@ -68,7 +68,7 @@ export async function loadOSM(base = BASE, streamStreets = false) {
     if (!bounds || !info) throw new Error('Missing district overview');
     return { manifest, clusters: new Int32Array(clusters), bounds: new Int32Array(bounds), info: JSON.parse(new TextDecoder().decode(info)) };
   };
-  const [road, buildings, streets, poi, bridges, land, landImg, streetMesh, waterways, district, extra, cityRoutes, replacements,cityBridges, streetWidths] = await Promise.all([
+  const [road, buildings, streets, poi, bridges, land, landImg, streetMesh, waterways, district, extra, cityRoutes, replacements,cityBridges, streetWidths, additions] = await Promise.all([
     json('road.json', base), streamStreets ? null : json('buildings.json', base), json('streets.json', base),
     json('poi.json', base), json('bridges.json', base), json('land.json', base), image('land.png', base),
     streamStreets ? null : packed('streetmesh.bin.gz', base), json('waterways.json', base).catch(() => null),
@@ -77,13 +77,15 @@ export async function loadOSM(base = BASE, streamStreets = false) {
     unified ? json('city/street-replacements.json',base) : {},
     unified ? json('city/bridges.json',base) : null,
     unified ? json('city/street-widths.json',base).catch(() => null) : null,
+    unified ? json('city/osm-additions.json',base).catch(() => null) : null,   // main roads the bake missed (tools/osm/osm-additions.py)
   ]);
   if(cityBridges){
     const local=new Set(cityBridges.stationIds);
     bridges.bridges=bridges.bridges.filter(b=>!local.has(b.id)).concat(cityBridges.bridges);
   }
+  if(additions){const ids=new Set(additions.bridges.map(b=>b.id));bridges.bridges=bridges.bridges.filter(b=>!ids.has(b.id)).concat(additions.bridges);}
   return { road, cityRoutes, buildings: buildings?.b || [], mapBuildings: () => json('buildings.json', base).then(v => v.b),
-    streets: Object.assign(streets.s,replacements).concat(extra), poi, bridges: bridges.bridges, jpRail: bridges.jpRail, land: { ...land, img: landImg },
+    streets: Object.assign(streets.s,replacements).concat(extra, additions?.streets || []), poi, bridges: bridges.bridges, jpRail: bridges.jpRail, land: { ...land, img: landImg },
     streetMesh, district, chunkBase, waterways: waterways?.w || [], streetWidths: streetWidths?.widths || null };
 
 }
