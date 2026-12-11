@@ -28,7 +28,7 @@ button.addEventListener('click',async()=>{
   try {
     const name=scenario.value, win=await fixture(name), g=win.__game, v=g.car, player=g.walker.av;
     if (name.startsWith('simulation-')) {
-      result.textContent='Passed '+name+'\n'+runEngineChecks(win,name);
+      result.textContent='Passed '+name+'\n'+await runEngineChecks(win,name);
       return;
     }
     const phases=new Set(), doorStates=new Set();

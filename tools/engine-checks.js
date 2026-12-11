@@ -1,7 +1,7 @@
 const assert = (condition, message) => { if (!condition) throw new Error(message); };
 const finitePose = (object) => [...object.position.toArray(), ...object.quaternion.toArray()].every(Number.isFinite);
 
-export function runEngineChecks(win, scenario) {
+export async function runEngineChecks(win, scenario) {
   const g = win.__game, { world, walker, traffic, car } = g;
   const step = (n = 1, keys = []) => { for (let i = 0; i < n; i++) win.__step(1 / 60, keys, false); };
   const press = (code) => { win.__press(code); step(); };
@@ -122,6 +122,13 @@ export function runEngineChecks(win, scenario) {
     const onBailey = v => traffic.paths[v.lane].localSpeed;
     g.setSceneryFocus({ x, z, y: world.terrainAt(x, z) });
     step(120);
+    // walkers only take a pavement slot once its street tile has streamed in (the drawn surface says where the
+    // asphalt is): give the jump a few seconds of real time, as a player would get, then let the crowd fill in
+    const tiles = world.streetTiles, ready = () => !tiles?.readyAt || [-150, 0, 150].every(dx => [-150, 0, 150].every(dz => tiles.readyAt(x + dx, z + dz)));
+    // streaming runs with the drawn frame (__step with draw), as in play
+    for (let t = 0; t < 300 && !ready(); t++) { win.__step(1 / 60, [], true); await new Promise(r => setTimeout(r, 40)); }
+    assert(ready(), 'Bailey Road street tiles did not stream in');
+    step(60);
     const moving = traffic.vehicles.filter(v => v.active && onBailey(v) && v.speed > 1);
     const aboveGround = v => v.y > world.terrainAt(v.x, v.z) + 2.5;
     assert(moving.some(aboveGround) && moving.some(v => !aboveGround(v)), 'Bailey Road did not have traffic on both levels');

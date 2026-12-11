@@ -33,7 +33,7 @@ try {
             return len?[p[0]+offset*(b[1]-a[1])/len,p[1]-offset*(b[0]-a[0])/len]:p;
           });
           if(results.length===0)pts.unshift([actor.x,actor.z]);
-          let bypass=null, reverseTicks=0, lastRecovery=-500, sideTicks=0, stepSide=-1;
+          let bypass=null, noPass=0, reverseTicks=0, lastRecovery=-500, sideTicks=0, stepSide=-1;
           let i=1, closest=Infinity, stuck=0, ticks=0, last=performance.now(), maxError=0;
           const intervals=[],calls=[];
           while(i<pts.length && stuck<2400 && ticks<600000){
@@ -49,8 +49,11 @@ try {
               const ux=(tx-ax)/len,uz=(tz-az)/len;
               const along=(actor.x-ax)*ux+(actor.z-az)*uz;
               const ahead=Math.min(len,Math.max(0,along)+Math.max(5,actor.speed*.95));
-              const nearby=g.traffic.near(actor.x,actor.z,28);
-              if(bypass && ((bypass.car.x-actor.x)*ux+(bypass.car.z-actor.z)*uz < -5 || !bypass.car.active))bypass=null;
+              // parked cars (the kerb rows along the Ganga Path) are driven round like stopped traffic
+              const PARK={W:2,L:4.6}, dimsOf=p=>p.dims||PARK;
+              const nearby=[...g.traffic.near(actor.x,actor.z,28),...(g.world.parked||[]).filter(p=>p.parked&&Math.hypot(p.x-actor.x,p.z-actor.z)<28).map(p=>p.dims?p:Object.assign(Object.create(p),{dims:PARK}))];
+              const parkedNear=(px,pz,skip)=>(g.world.parked||[]).some(p=>p.parked&&p!==skip&&(!skip||p!==Object.getPrototypeOf(skip))&&Math.hypot(p.x-px,p.z-pz)<(dimsOf(p).L+actor.dims.L)/2+.8);
+              if(bypass && ((bypass.car.x-actor.x)*ux+(bypass.car.z-actor.z)*uz < -5 || !(bypass.car.active || bypass.car.parked)))bypass=null;
               if(!bypass){
                 for(const other of nearby){
                   if(Math.abs(other.y-actor.y)>2 || other.speed>actor.speed+1)continue;
@@ -59,10 +62,12 @@ try {
                   const sideOfLine=(other.x-ax)*uz-(other.z-az)*ux;
                   const offset=sideOfLine+(sideOfLine>=0?-1:1)*(actor.dims.W/2+other.dims.W/2+.65);
                   const px=ax+ahead*ux+offset*uz,pz=az+ahead*uz-offset*ux;
-                  if(!g.world.offRoad(px,pz) && !g.world.bounds(px,pz,actor.dims.W/2,false,actor.x,actor.y))bypass={car:other,offset};
+                  if(ticks>=noPass && !g.world.offRoad(px,pz) && !g.world.bounds(px,pz,actor.dims.W/2,false,actor.x,actor.y) && !parkedNear(px,pz,other))bypass={car:other,offset};
                   break;
                 }
               }
+              // a pass that runs into a parked car (or gets nowhere) is given up: back to the lane line
+              if(bypass && (stuck>90 || parkedNear(ax+ahead*ux+bypass.offset*uz,az+ahead*uz-bypass.offset*ux,bypass.car))){bypass=null;noPass=ticks+240;}
               const off=bypass?.offset||0;
               aimX=ax+ahead*ux+off*uz-actor.x;aimZ=az+ahead*uz-off*ux-actor.z;
               if(bypass && along>=len-1 && side<4){i++;closest=Infinity;stuck=0;continue}
